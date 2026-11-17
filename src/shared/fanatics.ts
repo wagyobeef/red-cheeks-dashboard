@@ -354,18 +354,8 @@ export function fanaticsWatchingCandidates(lots: readonly ParsedBid[], notes: Re
     .map((lot) => lot.id)
 }
 
-export function chooseFanaticsWatchingIds(
-  eligible: readonly string[],
-  previous: readonly string[],
-  refresh: boolean,
-  random: () => number = Math.random
-): string[] {
-  const allowed = new Set(eligible)
-  if (!refresh) {
-    const kept = previous.filter((id, index) => allowed.has(id) && previous.indexOf(id) === index).slice(0, FANATICS_WATCHING_SAMPLE_LIMIT)
-    if (kept.length > 0) return kept
-  }
-  const pool = [...new Set(eligible)]
+function shuffleIds(ids: readonly string[], random: () => number): string[] {
+  const pool = [...ids]
   for (let index = pool.length - 1; index > 0; index -= 1) {
     const swapIndex = Math.floor(random() * (index + 1))
     const current = pool[index]
@@ -374,7 +364,30 @@ export function chooseFanaticsWatchingIds(
     pool[index] = swap
     pool[swapIndex] = current
   }
-  return pool.slice(0, FANATICS_WATCHING_SAMPLE_LIMIT)
+  return pool
+}
+
+export function chooseFanaticsWatchingIds(
+  eligible: readonly string[],
+  previous: readonly string[],
+  refresh: boolean,
+  random: () => number = Math.random
+): string[] {
+  const pool = [...new Set(eligible)]
+  if (refresh || previous.length === 0) {
+    return shuffleIds(pool, random).slice(0, FANATICS_WATCHING_SAMPLE_LIMIT)
+  }
+  const allowed = new Set(pool)
+  const kept = previous.filter((id, index) => allowed.has(id) && previous.indexOf(id) === index)
+  if (kept.length >= FANATICS_WATCHING_SAMPLE_LIMIT) {
+    return kept.slice(0, FANATICS_WATCHING_SAMPLE_LIMIT)
+  }
+  const keptSet = new Set(kept)
+  const extras = shuffleIds(
+    pool.filter((id) => !keptSet.has(id)),
+    random
+  )
+  return [...kept, ...extras].slice(0, FANATICS_WATCHING_SAMPLE_LIMIT)
 }
 
 function placementOf(note: BidNote | undefined): BidPlacement {

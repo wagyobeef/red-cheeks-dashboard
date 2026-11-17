@@ -344,6 +344,11 @@ async function runSmoke(win: BrowserWindow): Promise<void> {
   `)
   checks.push(await waitForText(win, 'Sign in to Alt'))
 
+  await win.webContents.executeJavaScript(`
+    [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Tools').click()
+  `)
+  checks.push(await waitForText(win, 'Alt Shipping Calculator'))
+
   const text = await win.webContents.executeJavaScript('document.body.innerText')
   console.log(text)
   console.log(`bridge:${bridge}`)

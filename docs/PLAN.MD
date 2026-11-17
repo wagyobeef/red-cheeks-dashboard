@@ -1,43 +1,49 @@
-# Alt Selling implementation plan
+# Tools tab implementation plan
 
-Approved plan for the Alt Selling tab, as specified in `docs/features/ALT-SELLING.MD`.
+Approved plan for the Tools sidebar tab and Alt Shipping Calculator, as specified in `docs/features/TOOLS.MD`.
 
 ## Behavior
 
-The sidebar lists Alt Selling next to Alt Auctions. The tab uses the saved Alt session. A missing session asks the user to sign in on Alt's page. Sign-in and sign-out are shared with Alt Auctions.
+The sidebar lists Tools after Alt Selling. The Tools panel has a top tool selector (segmented control). The default tool is the last selected tool, restored from local storage. The only tool for now is Alt Shipping Calculator.
 
-The overview shows Total value (sum of cost basis for cards still in the Alt vault), Cards, and Total pending sales (payouts still processing). Unvaulted cards and completed sales are left out of the vault totals.
+Alt Shipping Calculator:
 
-Sections, in order, are Listed cards, Pending sales, and Unlisted cards. Empty sections are omitted. There is no pending-shipment section.
-
-Listed rows show item, purchase price, listing price, projected payout (91% of list), margin against that payout, last comp, favorites, and days owned. Pending rows show item, purchase price, total payout, profit, sold date, and days to sale. Unlisted rows show item, purchase price, and days owned. A row opens that card or listing on Alt in Chrome with the saved session.
+- Total shipping cost input at the top
+- Card rows: title, card cost, calculated shipping share, total (card + shipping)
+- Shipping share = total shipping × (card cost ÷ sum of card costs); when the cost sum is 0, shares are 0
+- Copy icon next to each shipping share copies the amount to the clipboard
+- Tab moves through title → cost → next row title; Tab from the last row’s cost creates a new row and focuses its title
+- Add button under the list; delete control on each row (always keep at least one row)
+- State persists in renderer `localStorage` across app restarts
+- Reset clears to one empty row and an empty total shipping field
 
 ## Architecture
 
-The main process reads Alt `myCards` with the stored session and listing watch counts for favorites. Parsing and the board live in `src/shared`. The renderer follows the Fanatics Selling cards and tables.
+Pure allocation and persistence helpers live in `src/shared`. The renderer owns the Tools panel and localStorage. No main-process or preload changes.
 
 ## Steps
 
-1. Parse Alt collection cards and build the vault overview and sections.
-2. Read Alt with the stored session.
-3. Add the sidebar tab, overview, and selling lists.
-4. Cover the board with unit tests and the signed-out tab with the Electron smoke check.
+1. Shared shipping math, row totals, and localStorage serialize/parse helpers with unit tests
+2. Tools panel: tool selector + Alt Shipping Calculator UI
+3. Wire sidebar nav, styles, PRODUCT, and smoke check
+4. Run unit tests and typecheck
 
 ## Acceptance criteria
 
-- The sidebar opens Alt Selling beside Alt Auctions.
-- With no Alt session, the tab asks the user to sign in.
-- The overview shows vault purchase-price total and card count.
-- Listed, pending, and unlisted sections match the Alt spec columns.
-- A row opens the card on Alt in Google Chrome, already signed in.
+- Sidebar opens Tools
+- Tool selector restores the last selected tool
+- Shipping shares are proportional to card costs
+- Tab on the last cost field creates a row
+- Add, delete, copy, and reset work
+- Calculator state survives a restart via localStorage
 
 ## Verification
 
-Unit tests for parsing, vault grouping, and totals. The Electron smoke check opens the tab and expects the sign-in prompt. A live vault needs the user's Alt account.
+Unit tests for allocation and persistence helpers. Typecheck. Electron smoke opens the Tools tab.
 
 ## Status
 
-- [x] Shared selling board
-- [x] Read Alt collection with the stored session
-- [x] Sidebar tab, overview, and lists
-- [x] Unit tests and signed-out smoke check
+- [x] Shared shipping helpers + tests
+- [x] Tools panel UI
+- [x] Sidebar, styles, PRODUCT, smoke
+- [x] Verify

@@ -394,14 +394,19 @@ describe('fanatics bids', () => {
     })
   })
 
-  it('keeps the watched sample until refresh and does not collapse duplicate titles', () => {
+  it('keeps the watched sample until refresh, tops up to the limit, and does not collapse duplicate titles', () => {
     const lots = [
       bid({ id: 'seen', name: 'Seen', status: 'watching', hasBid: false, watching: true, currentBid: 80, maxBid: null }),
       bid({ id: 'other', name: 'Other watch', status: 'watching', hasBid: false, watching: true, currentBid: 20, maxBid: null }),
       bid({ id: 'twin', name: 'Seen', status: 'watching', hasBid: false, watching: true, currentBid: 12, maxBid: null })
     ]
     assert.deepEqual(fanaticsWatchingCandidates(lots, {}), ['seen', 'other', 'twin'])
-    assert.deepEqual(chooseFanaticsWatchingIds(['seen', 'other', 'twin'], ['other'], false), ['other'])
+    assert.deepEqual(chooseFanaticsWatchingIds(['seen', 'other', 'twin'], ['other'], false, () => 0), [
+      'other',
+      'twin',
+      'seen'
+    ])
+    assert.deepEqual(chooseFanaticsWatchingIds(['seen', 'other', 'twin'], ['other'], false, () => 0).slice(0, 1), ['other'])
     assert.equal(chooseFanaticsWatchingIds(['a', 'b', 'c'], [], true, () => 0).length, 3)
   })
 

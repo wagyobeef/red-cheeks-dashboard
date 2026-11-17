@@ -54,3 +54,8 @@ The application consists of a persistent dashboard with separate tools accessibl
 - Watched lots that have no bid appear in a Watching section of up to 30 lots. A heart on each row watches or unwatches that lot on Alt
 - The Alt Selling tab shows the cards in the Alt vault: purchase-price total, pending-sales total, listed cards, sales waiting on payment, and unlisted cards
 - Sign-in happens on Alt's own page. The session token stays on this Mac and is shared by Auctions and Selling. It is used to read the account, watch or unwatch a lot, and to open a card in Chrome already signed in
+
+### Tools
+
+- Miscellaneous tools that will not have their own main tab
+- Includes an Alt Shipping Calculator that splits a vault shipment fee across cards by purchase cost, with local persistence for the current shipment

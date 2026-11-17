@@ -715,3 +715,70 @@ button.watch-button svg {
   height: 16px;
 }
 
+.tool-selector {
+  margin: 0;
+}
+
+.shipping-total-field {
+  margin-top: 14px;
+  max-width: 240px;
+}
+
+.shipping-table {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.6fr) 110px minmax(120px, 0.8fr) 110px 40px;
+  gap: 0 10px;
+  margin-top: 16px;
+  min-width: 640px;
+}
+
+.shipping-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.shipping-head {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  border-top: none;
+  padding-bottom: 4px;
+}
+
+.shipping-share {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.shipping-total,
+.shipping-amount {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.shipping-delete {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.shipping-actions {
+  margin-top: 14px;
+}
+
+button.shipping-copy.is-copied {
+  color: #1d6b34;
+}
+
+button.shipping-copy.is-copy-failed {
+  color: var(--accent);
+}
+

@@ -6,9 +6,10 @@ import { altPanel, bindAlt, loadAlt } from './altView'
 import { bindFanatics, fanaticsPanel, loadFanatics } from './fanaticsView'
 import { altSellingPanel, bindAltSelling, loadAltSelling } from './altSellingView'
 import { bindSelling, loadSelling, sellingPanel } from './sellingView'
+import { bindTools, toolsPanel } from './toolsView'
 import './styles.css'
 
-type Tab = 'home' | 'fanatics' | 'alt' | 'selling' | 'alt-selling'
+type Tab = 'home' | 'fanatics' | 'alt' | 'selling' | 'alt-selling' | 'tools'
 
 type MonthlyMetric = 'profit' | 'purchase' | 'sale'
 
@@ -130,7 +131,8 @@ function render(): void {
     navButton('Fanatics Auctions', 'fanatics'),
     navButton('Fanatics Selling', 'selling'),
     navButton('Alt Auctions', 'alt'),
-    navButton('Alt Selling', 'alt-selling')
+    navButton('Alt Selling', 'alt-selling'),
+    navButton('Tools', 'tools')
   )
   sidebar.append(nav)
 
@@ -164,9 +166,11 @@ function render(): void {
           ? sellingPanel()
           : tab === 'alt-selling'
             ? altSellingPanel()
-            : mode === 'setup'
-              ? setupCard()
-              : overviewStack()
+            : tab === 'tools'
+              ? toolsPanel()
+              : mode === 'setup'
+                ? setupCard()
+                : overviewStack()
   content.append(panel)
   shell.append(sidebar, content)
   appRoot.append(shell)
@@ -652,4 +656,5 @@ bindFanatics(render)
 bindAlt(render)
 bindSelling(render)
 bindAltSelling(render)
+bindTools(render)
 void boot()

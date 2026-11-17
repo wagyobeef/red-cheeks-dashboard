@@ -172,9 +172,12 @@ describe('alt auctions', () => {
     assert.equal(lots[1]?.watching, false)
   })
 
-  it('keeps the watched sample until refresh', () => {
+  it('keeps the watched sample until refresh and tops up to the limit', () => {
     const eligible = ['a', 'b', 'c', 'd']
-    assert.deepEqual(chooseWatchingIds(eligible, ['c', 'a', 'missing', 'c'], false), ['c', 'a'])
+    const kept = chooseWatchingIds(eligible, ['c', 'a', 'missing', 'c'], false, () => 0)
+    assert.deepEqual(kept.slice(0, 2), ['c', 'a'])
+    assert.equal(kept.length, 4)
+    assert.deepEqual(new Set(kept), new Set(eligible))
     const first = chooseWatchingIds(eligible, [], true, () => 0)
     const second = chooseWatchingIds(eligible, [], true, () => 0)
     assert.deepEqual(first, second)

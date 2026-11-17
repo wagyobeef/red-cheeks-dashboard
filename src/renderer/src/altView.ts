@@ -246,7 +246,7 @@ function listCard(): HTMLElement {
       block.append(el('h3', undefined, section.title))
     }
     if (section.items.length === 0) {
-      block.append(el('p', 'note section-empty', 'Refresh to choose watched lots.'))
+      block.append(el('p', 'note section-empty', 'No unbid watched lots in this auction yet.'))
     } else {
       const head = el('div', 'bid-row bid-head')
       for (const label of ['Item', 'Watch', 'Actions', 'Current bid', 'Max bid', 'Market price', 'Profit']) {

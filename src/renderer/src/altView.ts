@@ -192,10 +192,11 @@ function overviewCard(): HTMLElement {
   if (snapshot.status !== 'ready') return card
 
   if (snapshot.auctionName) card.append(el('p', 'eyebrow auction-name', snapshot.auctionName))
-  const metrics = el('div', 'metrics fanatics-metrics')
+  const metrics = el('div', 'metrics fanatics-metrics has-watch-count')
   for (const metric of [
     { label: 'Winning', value: formatCount(snapshot.winningCount) },
     { label: 'Outbid', value: formatCount(snapshot.outbidCount) },
+    { label: 'Watched', value: formatCount(snapshot.watchingCount) },
     { label: 'Winning bids', value: formatUsd(snapshot.winningCurrentTotal) },
     { label: 'Winning max bids', value: formatUsd(snapshot.winningMaxTotal) }
   ]) {

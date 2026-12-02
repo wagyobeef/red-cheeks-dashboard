@@ -45,15 +45,20 @@ The application consists of a persistent dashboard with separate tools accessibl
 
 - The Fanatics Auctions tab shows the current Fanatics Collect weekly auction: winning, outbid, and watched counts, bid totals with the buyer's premium, and each active bid
 - Watched lots that have no bid appear in a Watching section of up to 20 lots. A heart on each row watches or unwatches that lot on Fanatics
-- The Fanatics Selling tab shows the cards in the Fanatics vault: FanCash, value in vault, value pending shipment, total Fanatics assets, listed cards, sales waiting on payment, cards being shipped back, and unlisted cards
+- The Fanatics Selling tab shows the cards in the Fanatics vault: FanCash, card count, value in vault, value pending shipment, pending sales, and a total value that includes all of those, plus listed cards, sales waiting on payment, cards being shipped back, and unlisted cards
 - Sign-in happens on Fanatics Collect's own page. The session token stays on this Mac and is shared by Auctions and Selling. It is used to read the account, watch or unwatch a lot, and to open a card in Chrome already signed in
 
 ### Alt Auctions
 
-- The Alt Auctions tab shows the current Alt weekly auction: winning and outbid counts, bid totals with the buyer's premium, and each active bid
+- The Alt Auctions tab shows the current Alt weekly auction: winning, outbid, and watched counts, bid totals with the buyer's premium, and each active bid
 - Watched lots that have no bid appear in a Watching section of up to 30 lots. A heart on each row watches or unwatches that lot on Alt
 - The Alt Selling tab shows the cards in the Alt vault: purchase-price total, pending-sales total, listed cards, sales waiting on payment, and unlisted cards
 - Sign-in happens on Alt's own page. The session token stays on this Mac and is shared by Auctions and Selling. It is used to read the account, watch or unwatch a lot, and to open a card in Chrome already signed in
+
+### PSA Selling
+
+- The PSA Selling tab shows PSA Vault cards: reported cost from self-entered purchase prices, card count, pending sales from Processing Payout items, and a vaulted-cards list with listing price, projected payout, margin, likes, and days vaulted
+- Sign-in happens on Collectors.com / PSA Vault after two-factor authentication. The session stays on this Mac and is used to read the vault and open a card in Chrome already signed in
 
 ### Tools
 

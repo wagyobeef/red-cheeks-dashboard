@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import {
+  buildPsaSellingBoard,
+  isProcessingPayout,
+  parseCollectorsDate,
+  parsePsaCollectionCsv,
+  parsePsaSoldItems,
+  parsePsaVaultItems,
+  psaCardUrl,
+  psaConsignmentFee,
+  psaProjectedPayout,
+  type PsaVaultItem
+} from './psaSelling'
+
+const NOW = Date.parse('2026-12-02T18:00:00Z')
+
+function item(overrides: Partial<PsaVaultItem> = {}): PsaVaultItem {
+  return {
+    id: 'item-1',
+    name: 'Charizard PSA 10',
+    url: 'https://app.collectors.com/collection/item/item-1',
+    listingPrice: null,
+    likes: null,
+    vaultedDay: Math.floor(Date.parse('2026-11-22T00:00:00Z') / 86_400_000),
+    listed: false,
+    ...overrides
+  }
+}
+
+describe('psa payout', () => {
+  it('applies the published eBay consignment tiers', () => {
+    assert.equal(psaConsignmentFee(50), 9.5)
+    assert.equal(psaProjectedPayout(50), 40.5)
+    assert.equal(psaConsignmentFee(200), 26)
+    assert.equal(psaProjectedPayout(200), 174)
+    assert.equal(psaConsignmentFee(800), 96)
+    assert.equal(psaConsignmentFee(1500), 150)
+    assert.equal(psaConsignmentFee(3000), 270)
+    assert.equal(psaConsignmentFee(8000), 560)
+    assert.equal(psaConsignmentFee(25000), 1250)
+  })
+})
+
+describe('psa parsers', () => {
+  it('reads nested vault and sold payloads', () => {
+    const vaulted = parsePsaVaultItems(
+      {
+        data: {
+          items: [
+            { id: 'a', name: 'Pikachu', vaultedDate: '2026-11-20', likes: 4 },
+            { id: 'b', title: 'Mewtwo', createdAt: '2026-11-01' }
+          ]
+        }
+      },
+      false
+    )
+    assert.equal(vaulted.length, 2)
+    assert.equal(vaulted[0]?.name, 'Pikachu')
+    assert.equal(vaulted[0]?.likes, 4)
+
+    const sold = parsePsaSoldItems({
+      results: [{ id: 's1', displayName: 'Sold Card', proceeds: 120, status: 'Processing Payout' }]
+    })
+    assert.equal(sold[0]?.proceeds, 120)
+    assert.equal(isProcessingPayout(sold[0]?.status ?? ''), true)
+  })
+
+  it('parses the Collectors CSV export into vaulted, listed, and pending sold rows', () => {
+    const csv = [
+      'Item Status,Item,Cert Number,Vault Status,Vaulted Date,Days Vaulted,Listing Status,Listing Price,Sold Status,Sold Proceeds',
+      'Active,Vaulted Card,111,Vaulted,07/23/2026,132,-,-,-,-',
+      'Active,Listed Card,222,Vaulted,07/24/2026,131,Fixed Price,1499.99,-,-',
+      'Previously Owned,Pending Card,333,-,-,-,Fixed Price,299.99,Processing Payout,260.99',
+      'Active,Unvaulted Card,444,Unvaulted,-,-,-,-,-,-'
+    ].join('\n')
+    const parsed = parsePsaCollectionCsv(csv)
+    assert.equal(parsed.vaulted.length, 2)
+    assert.equal(parsed.listed.length, 1)
+    assert.equal(parsed.listed[0]?.id, '222')
+    assert.equal(parsed.listed[0]?.listingPrice, 1499.99)
+    assert.equal(parsed.sold.length, 1)
+    assert.equal(parsed.sold[0]?.status, 'Processing Payout')
+    assert.equal(parsed.sold[0]?.proceeds, 260.99)
+    assert.equal(parseCollectorsDate('07/23/2026'), Math.floor(Date.UTC(2026, 6, 23) / 86_400_000))
+    assert.equal(psaCardUrl('111'), 'https://app.collectors.com/collection/111')
+  })
+})
+
+describe('buildPsaSellingBoard', () => {
+  it('sorts listed first then by purchase price and computes margin from projected payout', () => {
+    const board = buildPsaSellingBoard(
+      [
+        item({ id: 'u1', name: 'Unlisted High', listingPrice: null }),
+        item({ id: 'u2', name: 'Unlisted Low', listingPrice: null })
+      ],
+      [
+        item({
+          id: 'l1',
+          name: 'Listed Card',
+          listed: true,
+          listingPrice: 200,
+          likes: 7
+        })
+      ],
+      [
+        { id: 's1', name: 'Pending', proceeds: 90, status: 'Processing Payout' },
+        { id: 's2', name: 'Done', proceeds: 40, status: 'Paid' }
+      ],
+      {
+        l1: { purchasePrice: 100 },
+        u1: { purchasePrice: 80 },
+        u2: { purchasePrice: 20 }
+      },
+      NOW
+    )
+
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    assert.equal(board.cardCount, 3)
+    assert.equal(board.reportedCost, 200)
+    assert.equal(board.pendingSalesTotal, 90)
+    assert.deepEqual(
+      board.vaulted.map((card) => [card.id, card.listed, card.purchasePrice, card.projectedPayout, card.margin, card.likes]),
+      [
+        ['l1', true, 100, 174, 74, 7],
+        ['u1', false, 80, null, null, null],
+        ['u2', false, 20, null, null, null]
+      ]
+    )
+    assert.equal(board.vaulted[0]?.daysVaulted, 10)
+  })
+})

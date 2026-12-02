@@ -5,6 +5,7 @@ import type { AltPlacement, AltSnapshot } from '../shared/alt'
 import type { BidPlacement, FanaticsSnapshot, LoadStep } from '../shared/fanatics'
 import type { AltSellingSnapshot } from '../shared/altSelling'
 import type { SellingSnapshot } from '../shared/fanaticsSelling'
+import type { PsaSellingSnapshot } from '../shared/psaSelling'
 
 export type ActionResult = { ok: true } | { ok: false; message: string }
 
@@ -82,6 +83,33 @@ const api = {
     }
     ipcRenderer.on('fanatics:selling-progress', handler)
     return () => ipcRenderer.removeListener('fanatics:selling-progress', handler)
+  },
+  getPsaSession: (): Promise<{ signedIn: boolean }> => ipcRenderer.invoke('psa:session'),
+  signInToPsa: (): Promise<ActionResult> => ipcRenderer.invoke('psa:sign-in'),
+  signOutOfPsa: (): Promise<ActionResult> => ipcRenderer.invoke('psa:sign-out'),
+  getPsaSelling: (input: { refresh: boolean }): Promise<PsaSellingSnapshot> => ipcRenderer.invoke('psa:selling', input),
+  updatePsaItem: (input: { id: string; purchasePrice: number | null }): Promise<PsaSellingSnapshot> =>
+    ipcRenderer.invoke('psa:update', input),
+  openPsaListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open', url),
+  onPsaProgress: (listener: (step: LoadStep) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      if (typeof payload !== 'object' || payload === null) return
+      const record = payload as { id?: unknown; label?: unknown }
+      if (typeof record.id !== 'string' || typeof record.label !== 'string' || !record.id || !record.label) return
+      listener({ id: record.id, label: record.label })
+    }
+    ipcRenderer.on('psa:progress', handler)
+    return () => ipcRenderer.removeListener('psa:progress', handler)
+  },
+  onPsaSellingProgress: (listener: (step: LoadStep) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      if (typeof payload !== 'object' || payload === null) return
+      const record = payload as { id?: unknown; label?: unknown }
+      if (typeof record.id !== 'string' || typeof record.label !== 'string' || !record.id || !record.label) return
+      listener({ id: record.id, label: record.label })
+    }
+    ipcRenderer.on('psa:selling-progress', handler)
+    return () => ipcRenderer.removeListener('psa:selling-progress', handler)
   }
 }
 

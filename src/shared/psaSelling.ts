@@ -1,0 +1,500 @@
+export type PsaPurchaseNote = {
+  purchasePrice: number | null
+}
+
+export type PsaVaultItem = {
+  id: string
+  name: string
+  url: string
+  listingPrice: number | null
+  likes: number | null
+  vaultedDay: number | null
+  listed: boolean
+}
+
+export type PsaSoldItem = {
+  id: string
+  name: string
+  proceeds: number | null
+  status: string
+}
+
+export type PsaVaultedCard = {
+  id: string
+  name: string
+  url: string
+  purchasePrice: number | null
+  listingPrice: number | null
+  projectedPayout: number | null
+  margin: number | null
+  likes: number | null
+  daysVaulted: number | null
+  listed: boolean
+}
+
+export type PsaSellingSnapshot =
+  | {
+      status: 'ready'
+      reportedCost: number
+      cardCount: number
+      pendingSalesTotal: number
+      vaulted: PsaVaultedCard[]
+    }
+  | { status: 'empty'; message: string }
+  | { status: 'signed-out' }
+  | { status: 'error'; message: string }
+
+/** PSA eBay consignment fee on a listing/sale price. */
+export function psaConsignmentFee(salePrice: number): number {
+  if (!(salePrice > 0)) return 0
+  let fee: number
+  if (salePrice < 100) fee = salePrice * 0.13 + 3
+  else if (salePrice < 500) fee = salePrice * 0.13
+  else if (salePrice < 1000) fee = salePrice * 0.12
+  else if (salePrice < 2500) fee = salePrice * 0.1
+  else if (salePrice < 5000) fee = salePrice * 0.09
+  else if (salePrice < 20000) fee = salePrice * 0.07
+  else fee = salePrice * 0.05
+  return Math.round(Math.max(fee, 3) * 100) / 100
+}
+
+export function psaProjectedPayout(listingPrice: number | null): number | null {
+  if (listingPrice === null || !(listingPrice > 0)) return null
+  return Math.round((listingPrice - psaConsignmentFee(listingPrice)) * 100) / 100
+}
+
+export function psaCardUrl(id: string): string {
+  return `https://app.collectors.com/collection/${encodeURIComponent(id)}`
+}
+
+export function isPsaCardUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'app.collectors.com' || url.hostname.endsWith('.collectors.com')) &&
+      (url.pathname.startsWith('/collection/') || url.pathname.startsWith('/item/'))
+    )
+  } catch {
+    return false
+  }
+}
+
+function csvBlank(value: string | undefined): boolean {
+  const trimmed = (value ?? '').trim()
+  return !trimmed || trimmed === '-'
+}
+
+function csvMoney(value: string | undefined): number | null {
+  if (csvBlank(value)) return null
+  return money(value)
+}
+
+/** Parse MM/DD/YYYY (Collectors export) into a UTC calendar day index. */
+export function parseCollectorsDate(value: string | undefined): number | null {
+  if (csvBlank(value)) return null
+  const match = String(value)
+    .trim()
+    .match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+  if (!match) return calendarDay(value)
+  const month = Number(match[1])
+  const day = Number(match[2])
+  const year = Number(match[3])
+  if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1970)) return null
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
+}
+
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = []
+  let current = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          current += '"'
+          i++
+        } else inQuotes = false
+      } else current += ch
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = true
+      continue
+    }
+    if (ch === ',') {
+      cells.push(current)
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  cells.push(current)
+  return cells
+}
+
+/**
+ * Collectors “Download CSV” export from /collection/api/download/export.
+ * Vaulted cards: Active + Vaulted/Vault Bound. Listed = Fixed Price/Auction.
+ * Pending sales: Sold Status “Processing Payout”.
+ */
+export function parsePsaCollectionCsv(csvText: string): {
+  vaulted: PsaVaultItem[]
+  listed: PsaVaultItem[]
+  sold: PsaSoldItem[]
+} {
+  const lines = csvText
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0)
+  if (lines.length < 2) return { vaulted: [], listed: [], sold: [] }
+
+  const headers = parseCsvLine(lines[0]!).map((header) => header.trim())
+  const index = (name: string): number => headers.findIndex((header) => header === name)
+  const itemIdx = index('Item')
+  const certIdx = index('Cert Number')
+  const vaultStatusIdx = index('Vault Status')
+  const vaultedDateIdx = index('Vaulted Date')
+  const listingStatusIdx = index('Listing Status')
+  const listingPriceIdx = index('Listing Price')
+  const itemStatusIdx = index('Item Status')
+  const soldStatusIdx = index('Sold Status')
+  const soldProceedsIdx = index('Sold Proceeds')
+  if (itemIdx < 0 || certIdx < 0) return { vaulted: [], listed: [], sold: [] }
+
+  const vaulted: PsaVaultItem[] = []
+  const listed: PsaVaultItem[] = []
+  const sold: PsaSoldItem[] = []
+  const seenVault = new Set<string>()
+  const seenSold = new Set<string>()
+
+  for (const line of lines.slice(1)) {
+    const cells = parseCsvLine(line)
+    const at = (idx: number): string => (idx >= 0 ? (cells[idx] ?? '').trim() : '')
+    const cert = at(certIdx)
+    const name = at(itemIdx)
+    if (!cert || !name) continue
+    const id = cert
+    const itemStatus = at(itemStatusIdx)
+    const vaultStatus = at(vaultStatusIdx)
+    const listingStatus = at(listingStatusIdx)
+    const soldStatus = at(soldStatusIdx)
+    const listingPrice = csvMoney(at(listingPriceIdx))
+    const isVaulted =
+      itemStatus === 'Active' && (vaultStatus === 'Vaulted' || vaultStatus === 'Vault Bound')
+    const isListed = listingStatus === 'Fixed Price' || listingStatus === 'Auction'
+
+    if (isVaulted && !seenVault.has(id)) {
+      seenVault.add(id)
+      const row: PsaVaultItem = {
+        id,
+        name,
+        url: psaCardUrl(id),
+        listingPrice: isListed ? listingPrice : null,
+        likes: null,
+        vaultedDay: parseCollectorsDate(at(vaultedDateIdx)),
+        listed: isListed
+      }
+      vaulted.push(row)
+      if (isListed) listed.push({ ...row, listed: true })
+    }
+
+    if (!csvBlank(soldStatus) && soldStatus !== '-' && !seenSold.has(id)) {
+      seenSold.add(id)
+      sold.push({
+        id,
+        name,
+        proceeds: csvMoney(at(soldProceedsIdx)),
+        status: soldStatus
+      })
+    }
+  }
+
+  return { vaulted, listed, sold }
+}
+
+export function calendarDay(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const ms = value > 1e12 ? value : value > 1e9 ? value * 1000 : Number.NaN
+    if (!Number.isFinite(ms)) return null
+    return Math.floor(ms / 86_400_000)
+  }
+  const parsed = Date.parse(String(value))
+  if (!Number.isFinite(parsed)) return null
+  return Math.floor(parsed / 86_400_000)
+}
+
+export function daysBetween(fromDay: number | null, toDay: number): number | null {
+  if (fromDay === null) return null
+  return Math.max(0, toDay - fromDay)
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
+}
+
+function money(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.round(value * 100) / 100
+  if (typeof value === 'string' && value.trim()) {
+    const normalized = value.replace(/\$/g, '').replace(/,/g, '').trim()
+    const parsed = Number(normalized)
+    if (Number.isFinite(parsed)) return Math.round(parsed * 100) / 100
+  }
+  return null
+}
+
+function whole(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.round(value)
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value)
+    if (Number.isFinite(parsed) && parsed >= 0) return Math.round(parsed)
+  }
+  return null
+}
+
+function idOf(record: Record<string, unknown>): string {
+  for (const key of ['id', 'itemId', 'vaultItemId', 'collectorsItemId', 'certificationId', 'certNumber', 'cert']) {
+    const value = text(record[key])
+    if (value) return value
+  }
+  return ''
+}
+
+function nameOf(record: Record<string, unknown>): string {
+  for (const key of ['name', 'title', 'displayName', 'itemName', 'description', 'cardName', 'variantTitle']) {
+    const value = text(record[key])
+    if (value) return value
+  }
+  return ''
+}
+
+function listingPriceOf(record: Record<string, unknown>): number | null {
+  for (const key of [
+    'listingPrice',
+    'listPrice',
+    'askingPrice',
+    'price',
+    'buyItNowPrice',
+    'currentPrice',
+    'salePrice',
+    'amount'
+  ]) {
+    const value = money(record[key])
+    if (value !== null) return value
+  }
+  const listing = record.listing
+  if (listing && typeof listing === 'object') return listingPriceOf(listing as Record<string, unknown>)
+  return null
+}
+
+function likesOf(record: Record<string, unknown>): number | null {
+  for (const key of ['likes', 'likeCount', 'favorites', 'watchCount', 'watchers', 'favoriteCount']) {
+    const value = whole(record[key])
+    if (value !== null) return value
+  }
+  return null
+}
+
+function vaultedDayOf(record: Record<string, unknown>): number | null {
+  for (const key of ['vaultedDate', 'vaultedAt', 'vaultDate', 'dateVaulted', 'createdAt', 'createdOn', 'intakeDate']) {
+    const value = calendarDay(record[key] as string | number | null | undefined)
+    if (value !== null) return value
+  }
+  return null
+}
+
+function statusOf(record: Record<string, unknown>): string {
+  for (const key of ['status', 'saleStatus', 'payoutStatus', 'state', 'paymentStatus']) {
+    const value = text(record[key])
+    if (value) return value
+  }
+  return ''
+}
+
+function proceedsOf(record: Record<string, unknown>): number | null {
+  for (const key of ['proceeds', 'payout', 'netPayout', 'sellerPayout', 'salePrice', 'amount', 'total']) {
+    const value = money(record[key])
+    if (value !== null) return value
+  }
+  return null
+}
+
+function urlOf(record: Record<string, unknown>, id: string): string {
+  for (const key of ['url', 'href', 'itemUrl', 'permalink']) {
+    const value = text(record[key])
+    if (value.startsWith('https://')) return value
+  }
+  return id ? psaCardUrl(id) : ''
+}
+
+function looksLikeItem(record: Record<string, unknown>): boolean {
+  return Boolean(idOf(record) && nameOf(record))
+}
+
+function walkArrays(node: unknown, visit: (items: unknown[]) => void, depth = 0): void {
+  if (depth > 8 || node === null || node === undefined) return
+  if (Array.isArray(node)) {
+    visit(node)
+    for (const item of node) walkArrays(item, visit, depth + 1)
+    return
+  }
+  if (typeof node === 'object') {
+    for (const value of Object.values(node as Record<string, unknown>)) walkArrays(value, visit, depth + 1)
+  }
+}
+
+export function extractObjectArrays(payload: unknown): Record<string, unknown>[][] {
+  const arrays: Record<string, unknown>[][] = []
+  walkArrays(payload, (items) => {
+    const records = items.filter(
+      (item): item is Record<string, unknown> => typeof item === 'object' && item !== null && !Array.isArray(item)
+    )
+    if (records.length > 0 && records.some(looksLikeItem)) arrays.push(records)
+  })
+  return arrays
+}
+
+export function parsePsaVaultItems(payload: unknown, listed: boolean): PsaVaultItem[] {
+  const items: PsaVaultItem[] = []
+  const seen = new Set<string>()
+  for (const records of extractObjectArrays(payload)) {
+    for (const record of records) {
+      const id = idOf(record)
+      const name = nameOf(record)
+      if (!id || !name || seen.has(id)) continue
+      seen.add(id)
+      items.push({
+        id,
+        name,
+        url: urlOf(record, id),
+        listingPrice: listed ? listingPriceOf(record) : listingPriceOf(record),
+        likes: likesOf(record),
+        vaultedDay: vaultedDayOf(record),
+        listed
+      })
+    }
+  }
+  return items
+}
+
+export function parsePsaSoldItems(payload: unknown): PsaSoldItem[] {
+  const items: PsaSoldItem[] = []
+  const seen = new Set<string>()
+  for (const records of extractObjectArrays(payload)) {
+    for (const record of records) {
+      const id = idOf(record)
+      const name = nameOf(record)
+      if (!id || !name || seen.has(id)) continue
+      seen.add(id)
+      items.push({
+        id,
+        name,
+        proceeds: proceedsOf(record),
+        status: statusOf(record)
+      })
+    }
+  }
+  return items
+}
+
+export function isProcessingPayout(status: string): boolean {
+  const normalized = status.trim().toLowerCase()
+  if (!normalized) return false
+  if (normalized.includes('processing payout')) return true
+  if (normalized.includes('processing') && normalized.includes('payout')) return true
+  return normalized === 'processing_payout' || normalized === 'processingpayout'
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+export function buildPsaSellingBoard(
+  vaulted: readonly PsaVaultItem[],
+  listed: readonly PsaVaultItem[],
+  sold: readonly PsaSoldItem[],
+  notes: Record<string, PsaPurchaseNote>,
+  now = Date.now()
+): PsaSellingSnapshot {
+  const today = Math.floor(now / 86_400_000)
+  const byId = new Map<string, PsaVaultItem>()
+  for (const item of vaulted) byId.set(item.id, { ...item, listed: false })
+  for (const item of listed) {
+    const existing = byId.get(item.id)
+    if (existing) {
+      byId.set(item.id, {
+        ...existing,
+        listed: true,
+        listingPrice: item.listingPrice ?? existing.listingPrice,
+        likes: item.likes ?? existing.likes,
+        vaultedDay: existing.vaultedDay ?? item.vaultedDay,
+        url: item.url || existing.url
+      })
+    } else {
+      byId.set(item.id, { ...item, listed: true })
+    }
+  }
+
+  const cards = [...byId.values()]
+  if (cards.length === 0 && sold.every((item) => !isProcessingPayout(item.status))) {
+    return { status: 'empty', message: 'No cards in your PSA vault.' }
+  }
+
+  let reportedCost = 0
+  const rows: PsaVaultedCard[] = cards.map((card) => {
+    const purchasePrice = notes[card.id]?.purchasePrice ?? null
+    if (purchasePrice !== null) reportedCost += purchasePrice
+    const listingPrice = card.listed ? card.listingPrice : null
+    const projectedPayout = psaProjectedPayout(listingPrice)
+    const margin =
+      purchasePrice !== null && projectedPayout !== null ? roundMoney(projectedPayout - purchasePrice) : null
+    return {
+      id: card.id,
+      name: card.name,
+      url: card.url || psaCardUrl(card.id),
+      purchasePrice,
+      listingPrice,
+      projectedPayout,
+      margin,
+      likes: card.likes,
+      daysVaulted: daysBetween(card.vaultedDay, today),
+      listed: card.listed
+    }
+  })
+
+  rows.sort((a, b) => {
+    if (a.listed !== b.listed) return a.listed ? -1 : 1
+    const aPrice = a.purchasePrice
+    const bPrice = b.purchasePrice
+    if (aPrice === null && bPrice === null) return a.name.localeCompare(b.name)
+    if (aPrice === null) return 1
+    if (bPrice === null) return -1
+    if (aPrice !== bPrice) return bPrice - aPrice
+    return a.name.localeCompare(b.name)
+  })
+
+  const pendingSalesTotal = roundMoney(
+    sold.reduce((sum, item) => (isProcessingPayout(item.status) ? sum + (item.proceeds ?? 0) : sum), 0)
+  )
+
+  return {
+    status: 'ready',
+    reportedCost: roundMoney(reportedCost),
+    cardCount: rows.length,
+    pendingSalesTotal,
+    vaulted: rows
+  }
+}
+
+export function parsePurchasePrice(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.round(value * 100) / 100
+  if (typeof value === 'string') {
+    const normalized = value.trim().replace(/\$/g, '').replace(/,/g, '')
+    if (!normalized) return null
+    const parsed = Number(normalized)
+    if (Number.isFinite(parsed) && parsed > 0) return Math.round(parsed * 100) / 100
+  }
+  return null
+}

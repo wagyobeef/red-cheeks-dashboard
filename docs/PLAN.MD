@@ -1,49 +1,51 @@
-# Tools tab implementation plan
+# PSA Selling implementation plan
 
-Approved plan for the Tools sidebar tab and Alt Shipping Calculator, as specified in `docs/features/TOOLS.MD`.
+Approved plan for the PSA Selling tab, as specified in `docs/features/PSA-SELLING.MD`.
 
 ## Behavior
 
-The sidebar lists Tools after Alt Selling. The Tools panel has a top tool selector (segmented control). The default tool is the last selected tool, restored from local storage. The only tool for now is Alt Shipping Calculator.
+The sidebar lists PSA Selling under Alt Selling. With no PSA session, the tab asks the user to sign in on Collectors.com / PSA Vault. The session is saved only after two-factor authentication completes.
 
-Alt Shipping Calculator:
+Overview metrics:
 
-- Total shipping cost input at the top
-- Card rows: title, card cost, calculated shipping share, total (card + shipping)
-- Shipping share = total shipping × (card cost ÷ sum of card costs); when the cost sum is 0, shares are 0
-- Copy icon next to each shipping share copies the amount to the clipboard
-- Tab moves through title → cost → next row title; Tab from the last row’s cost creates a new row and focuses its title
-- Add button under the list; delete control on each row (always keep at least one row)
-- State persists in renderer `localStorage` across app restarts
-- Reset clears to one empty row and an empty total shipping field
+- Reported Cost: sum of self-reported purchase prices for vaulted cards
+- Cards: count of vaulted cards
+- Pending sales: sum of proceeds for sold items in “Processing Payout”
+
+One section: **Vaulted cards**. Listed cards sort above unlisted, then by purchase price. Columns: item, purchase price (editable, persisted locally), listing price, projected payout (PSA eBay consignment rate card), margin (projected payout − purchase), likes, days vaulted. A row opens that card on the PSA Vault site.
+
+No separate Pending sales table in v1.
 
 ## Architecture
 
-Pure allocation and persistence helpers live in `src/shared`. The renderer owns the Tools panel and localStorage. No main-process or preload changes.
+Mirror Alt Selling: encrypted session store, BrowserWindow sign-in, main-process fetch of vaulted / selling / sold collection pages, shared board builder, renderer panel. Purchase prices use a local note store (like auction market notes). Projected payout uses the published PSA eBay fee tiers.
 
 ## Steps
 
-1. Shared shipping math, row totals, and localStorage serialize/parse helpers with unit tests
-2. Tools panel: tool selector + Alt Shipping Calculator UI
-3. Wire sidebar nav, styles, PRODUCT, and smoke check
-4. Run unit tests and typecheck
+1. Shared payout math, parsers, board builder, and unit tests
+2. PSA session store + BrowserWindow sign-in after 2FA
+3. Fetch vaulted, selling, and sold data; open card URLs in Chrome
+4. Renderer tab, editable purchase prices, overview + vaulted table
+5. Wire nav (under Alt Selling), preload IPC, PRODUCT, smoke check
 
 ## Acceptance criteria
 
-- Sidebar opens Tools
-- Tool selector restores the last selected tool
-- Shipping shares are proportional to card costs
-- Tab on the last cost field creates a row
-- Add, delete, copy, and reset work
-- Calculator state survives a restart via localStorage
+- Sidebar opens PSA Selling under Alt Selling
+- Signed-out state prompts PSA Vault sign-in
+- Overview shows reported cost, card count, and pending sales total
+- Vaulted table sorts listed first, then by purchase price
+- Purchase prices persist locally and feed reported cost and margin
+- Projected payout matches the PSA consignment rate card
+- Row opens the card on the PSA Vault site
 
 ## Verification
 
-Unit tests for allocation and persistence helpers. Typecheck. Electron smoke opens the Tools tab.
+Unit tests for payout tiers and board sorting. Typecheck. Electron smoke opens the tab and expects the sign-in prompt. Live vault data needs the user’s PSA account.
 
 ## Status
 
-- [x] Shared shipping helpers + tests
-- [x] Tools panel UI
-- [x] Sidebar, styles, PRODUCT, smoke
+- [x] Shared board + payout tests
+- [x] Session + fetch
+- [x] Renderer tab
+- [x] Nav, PRODUCT, smoke
 - [x] Verify

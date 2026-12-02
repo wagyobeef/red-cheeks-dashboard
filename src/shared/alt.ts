@@ -50,6 +50,7 @@ export type AltSnapshot =
       auctionName: string | null
       winningCount: number
       outbidCount: number
+      watchingCount: number
       winningCurrentTotal: number
       winningMaxTotal: number
       sections: AltSection[]
@@ -351,10 +352,12 @@ export function buildAltBoard(
   const byId = new Map<string, AltItem>()
   let winningCount = 0
   let outbidCount = 0
+  let watchingCount = 0
   let winningCurrentTotal = 0
   let winningMaxTotal = 0
 
   for (const lot of current) {
+    if (lot.watching) watchingCount += 1
     if (lot.status === 'winning') {
       winningCount += 1
       if (lot.currentBid !== null) winningCurrentTotal += lot.currentBid
@@ -403,6 +406,7 @@ export function buildAltBoard(
     auctionName: auction.name,
     winningCount,
     outbidCount,
+    watchingCount,
     winningCurrentTotal: Math.round(winningCurrentTotal * 100) / 100,
     winningMaxTotal: Math.round(winningMaxTotal * 100) / 100,
     sections

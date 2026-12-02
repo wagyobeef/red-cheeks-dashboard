@@ -1,0 +1,351 @@
+import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
+import { formatCount, formatUsd } from '../../shared/present'
+import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
+import { parsePurchasePrice } from '../../shared/psaSelling'
+
+type Banner = { text: string; tone: 'info' | 'error' }
+type Busy = 'load' | 'sign-in' | 'sign-out' | null
+
+let requestRender = (): void => {}
+let titleTip: HTMLElement | null = null
+let snapshot: PsaSellingSnapshot | null = null
+let busy: Busy = null
+let banner: Banner | null = null
+let steps: LoadStep[] = []
+let progressToken = 0
+
+export function bindPsaSelling(render: () => void): void {
+  requestRender = render
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+function refreshIcon(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  for (const path of ['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6']) {
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    shape.setAttribute('d', path)
+    svg.append(shape)
+  }
+  return svg
+}
+
+function showTitleTip(anchor: HTMLElement, text: string): void {
+  if (!titleTip) {
+    titleTip = el('div', 'bid-tooltip')
+    titleTip.setAttribute('role', 'tooltip')
+    document.body.append(titleTip)
+  }
+  titleTip.textContent = text
+  titleTip.hidden = false
+  const rect = anchor.getBoundingClientRect()
+  titleTip.style.left = `${Math.max(8, rect.left)}px`
+  titleTip.style.top = `${rect.bottom + 6}px`
+  const box = titleTip.getBoundingClientRect()
+  if (box.right > window.innerWidth - 8) titleTip.style.left = `${Math.max(8, window.innerWidth - box.width - 8)}px`
+  if (box.bottom > window.innerHeight - 8) titleTip.style.top = `${Math.max(8, rect.top - box.height - 6)}px`
+}
+
+function hideTitleTip(): void {
+  if (titleTip) titleTip.hidden = true
+}
+
+function money(value: number | null): string {
+  return value === null ? '—' : formatUsd(value)
+}
+
+function days(value: number | null): string {
+  return value === null ? '—' : formatCount(value)
+}
+
+function cardsLabel(count: number): string {
+  return `${formatCount(count)} ${count === 1 ? 'card' : 'cards'}`
+}
+
+export function psaSellingPanel(): HTMLElement {
+  hideTitleTip()
+  const stack = el('div', 'stack')
+  if (busy === 'load' || busy === 'sign-out') {
+    stack.append(loadingCard())
+    return stack
+  }
+  if (!snapshot) {
+    stack.append(loadingCard())
+    return stack
+  }
+  if (snapshot.status === 'signed-out' || snapshot.status === 'error') {
+    stack.append(signInCard(snapshot.status === 'error' ? snapshot.message : null))
+    return stack
+  }
+
+  stack.append(overviewCard())
+  if (snapshot.status === 'ready') {
+    if (snapshot.vaulted.length > 0) stack.append(vaultedCard(snapshot.vaulted))
+    if (banner) stack.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
+  }
+  return stack
+}
+
+function loadingCard(): HTMLElement {
+  const card = el('section', 'card')
+  card.append(el('h2', undefined, 'PSA Selling'))
+  if (shownSteps().length > 0) card.append(stepList())
+  return card
+}
+
+function shownSteps(): LoadStep[] {
+  if (steps.length > 0) return steps
+  if (busy === 'sign-out') return [{ id: 'sign-out', label: 'Signing out of PSA Vault' }]
+  if (busy === 'sign-in') return [{ id: 'open', label: 'Opening PSA Vault' }]
+  if (busy === 'load') return [{ id: 'load', label: 'Loading your vault' }]
+  return []
+}
+
+function stepList(): HTMLElement {
+  const list = el('ol', 'load-steps')
+  list.setAttribute('aria-live', 'polite')
+  const visible = shownSteps()
+  visible.forEach((step, index) => {
+    const current = index === visible.length - 1
+    const item = el('li', current ? 'is-current' : 'is-done', step.label)
+    if (current) item.setAttribute('aria-current', 'step')
+    list.append(item)
+  })
+  return list
+}
+
+function watchProgress(token: number, source: 'sign-in' | 'selling'): () => void {
+  if (!window.redCheeks) return () => {}
+  const listen = source === 'sign-in' ? window.redCheeks.onPsaProgress : window.redCheeks.onPsaSellingProgress
+  return listen((step) => {
+    if (token !== progressToken) return
+    steps = pushLoadStep(steps, step)
+    requestRender()
+  })
+}
+
+function signInCard(error: string | null): HTMLElement {
+  const card = el('section', 'card')
+  card.append(el('h2', undefined, 'PSA Selling'))
+  card.append(
+    el(
+      'p',
+      'lede',
+      'Sign in to PSA Vault to see your vaulted cards. Finish two-factor authentication so the session can be saved on this Mac.'
+    )
+  )
+  const signIn = el('button', 'primary', 'Sign in to PSA Vault')
+  signIn.type = 'button'
+  signIn.disabled = busy !== null
+  signIn.addEventListener('click', () => {
+    void signInToPsa()
+  })
+  card.append(signIn)
+  if (busy === 'sign-in') card.append(stepList())
+  if (error) card.append(el('p', 'note error', error))
+  if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
+  return card
+}
+
+function overviewCard(): HTMLElement {
+  const card = el('section', 'card')
+  const header = el('div', 'card-header')
+  header.append(el('h2', undefined, 'PSA Selling'))
+  const refresh = el('button', 'icon-button')
+  refresh.type = 'button'
+  refresh.setAttribute('aria-label', 'Refresh')
+  refresh.title = 'Refresh'
+  refresh.disabled = busy !== null
+  refresh.append(refreshIcon())
+  refresh.addEventListener('click', () => {
+    void loadPsaSelling(true)
+  })
+  header.append(refresh)
+  card.append(header)
+
+  if (!snapshot || snapshot.status === 'empty') {
+    card.append(el('p', 'lede', snapshot?.status === 'empty' ? snapshot.message : 'No cards in your PSA vault.'))
+    card.append(signOutButton())
+    return card
+  }
+  if (snapshot.status !== 'ready') return card
+
+  const metrics = el('div', 'metrics selling-metrics')
+  for (const metric of [
+    { label: 'Reported cost', value: formatUsd(snapshot.reportedCost) },
+    { label: 'Cards', value: formatCount(snapshot.cardCount) },
+    { label: 'Pending sales', value: formatUsd(snapshot.pendingSalesTotal) }
+  ]) {
+    const block = el('div', 'metric')
+    block.append(el('p', 'metric-label', metric.label), el('p', 'metric-value', metric.value))
+    metrics.append(block)
+  }
+  card.append(metrics)
+  card.append(
+    el('p', 'note', 'Reported cost sums self-entered purchase prices. Pending sales uses Processing Payout proceeds.')
+  )
+  if (snapshot.vaulted.length === 0) {
+    card.append(el('p', 'lede', 'Nothing is vaulted right now.'))
+  }
+  card.append(signOutButton())
+  return card
+}
+
+function signOutButton(): HTMLButtonElement {
+  const button = el('button', 'fanatics-sign-out', 'Sign out of PSA Vault')
+  button.type = 'button'
+  button.disabled = busy !== null
+  button.addEventListener('click', () => {
+    void signOut()
+  })
+  return button
+}
+
+function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
+  const card = el('section', 'card wide')
+  card.append(el('h2', undefined, 'Vaulted cards'))
+  card.append(el('p', 'note bid-note', `${cardsLabel(items.length)} in vault · listed cards first`))
+  const list = el('div', 'bid-list')
+  const block = el('section', 'bid-section sell-psa-vaulted')
+  const head = el('div', 'bid-row bid-head')
+  for (const label of ['Item', 'Purchase', 'Listing', 'Projected payout', 'Margin', 'Likes', 'Days vaulted']) {
+    head.append(el('span', undefined, label))
+  }
+  block.append(head)
+  for (const item of items) block.append(vaultedRow(item))
+  list.append(block)
+  card.append(list)
+  return card
+}
+
+function vaultedRow(item: PsaVaultedCard): HTMLElement {
+  const row = el('div', 'bid-row')
+  const name = el('button', 'bid-name')
+  name.type = 'button'
+  if (item.listed) name.append(el('span', 'bid-status is-winning', 'Listed'))
+  const title = el('span', 'bid-title', item.name)
+  title.addEventListener('mouseenter', () => showTitleTip(title, item.name))
+  title.addEventListener('mouseleave', hideTitleTip)
+  name.append(title)
+  name.addEventListener('click', (event) => {
+    event.stopPropagation()
+    void openListing(item.url)
+  })
+  row.addEventListener('click', () => {
+    void openListing(item.url)
+  })
+
+  const purchase = el('label', 'bid-market')
+  const input = el('input')
+  input.type = 'text'
+  input.inputMode = 'decimal'
+  input.placeholder = 'Cost'
+  input.value = item.purchasePrice === null ? '' : String(item.purchasePrice)
+  input.autocomplete = 'off'
+  input.addEventListener('click', (event) => event.stopPropagation())
+  input.addEventListener('keydown', (event) => event.stopPropagation())
+  input.addEventListener('change', () => {
+    void savePurchase(item.id, input.value)
+  })
+  purchase.append(input)
+
+  const listing = el('div', 'bid-money')
+  listing.append(el('span', 'bid-figure', money(item.listingPrice)))
+  const payout = el('div', 'bid-money')
+  payout.append(el('span', 'bid-figure', money(item.projectedPayout)))
+  const margin = el('div', 'bid-money')
+  margin.append(el('span', 'bid-figure', money(item.margin)))
+  const likes = el('div', 'bid-money')
+  likes.append(el('span', 'bid-figure', item.likes === null ? '—' : formatCount(item.likes)))
+  const owned = el('div', 'bid-money')
+  owned.append(el('span', 'bid-figure', days(item.daysVaulted)))
+
+  row.append(name, purchase, listing, payout, margin, likes, owned)
+  return row
+}
+
+async function openListing(url: string): Promise<void> {
+  if (!window.redCheeks) return
+  const result = await window.redCheeks.openPsaListing(url)
+  if (!result.ok) {
+    banner = { text: result.message, tone: 'error' }
+    requestRender()
+  }
+}
+
+async function savePurchase(id: string, raw: string): Promise<void> {
+  if (!window.redCheeks) return
+  const purchasePrice = parsePurchasePrice(raw)
+  const result = await window.redCheeks.updatePsaItem({ id, purchasePrice })
+  snapshot = result
+  banner = result.status === 'error' ? { text: result.message, tone: 'error' } : null
+  requestRender()
+}
+
+async function signInToPsa(): Promise<void> {
+  if (!window.redCheeks) return
+  const token = ++progressToken
+  busy = 'sign-in'
+  banner = null
+  steps = [{ id: 'open', label: 'Opening PSA Vault' }]
+  requestRender()
+  const stop = watchProgress(token, 'sign-in')
+  const result = await window.redCheeks.signInToPsa()
+  stop()
+  if (token !== progressToken) return
+  busy = null
+  if (!result.ok) {
+    snapshot = { status: 'error', message: result.message }
+    steps = []
+    requestRender()
+    return
+  }
+  await loadPsaSelling(true)
+}
+
+async function signOut(): Promise<void> {
+  if (!window.redCheeks) return
+  const token = ++progressToken
+  busy = 'sign-out'
+  banner = null
+  steps = [{ id: 'sign-out', label: 'Signing out of PSA Vault' }]
+  requestRender()
+  const result = await window.redCheeks.signOutOfPsa()
+  if (token !== progressToken) return
+  busy = null
+  steps = []
+  snapshot = result.ok ? { status: 'signed-out' } : { status: 'error', message: result.message }
+  requestRender()
+}
+
+export async function loadPsaSelling(refresh: boolean): Promise<void> {
+  if (!window.redCheeks) {
+    snapshot = { status: 'error', message: 'Open the Red Cheeks app to load PSA Vault.' }
+    requestRender()
+    return
+  }
+  const token = ++progressToken
+  busy = 'load'
+  banner = null
+  steps = [{ id: 'load', label: 'Loading your vault' }]
+  requestRender()
+  const stop = watchProgress(token, 'selling')
+  const result = await window.redCheeks.getPsaSelling({ refresh })
+  stop()
+  if (token !== progressToken) return
+  snapshot = result
+  busy = null
+  steps = []
+  requestRender()
+}

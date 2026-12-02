@@ -151,6 +151,7 @@ describe('alt auctions', () => {
     if (board.status !== 'ready') return
     assert.equal(board.winningCount, 1)
     assert.equal(board.outbidCount, 1)
+    assert.equal(board.watchingCount, 0)
     assert.deepEqual(
       board.sections.map((section) => [section.title, section.items.map((item) => item.name)]),
       [
@@ -220,6 +221,7 @@ describe('alt auctions', () => {
     assert.equal(board.auctionName, 'October Auction')
     assert.equal(board.winningCount, 3)
     assert.equal(board.outbidCount, 2)
+    assert.equal(board.watchingCount, 3)
     assert.equal(board.winningCurrentTotal, 184)
     assert.equal(board.winningMaxTotal, 550)
     assert.deepEqual(

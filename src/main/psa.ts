@@ -1,0 +1,312 @@
+import { BrowserWindow, session } from 'electron'
+import type { LoadStep } from '../shared/fanatics'
+import {
+  buildPsaSellingBoard,
+  isPsaCardUrl,
+  parsePsaCollectionCsv,
+  parsePurchasePrice,
+  type PsaSoldItem,
+  type PsaSellingSnapshot,
+  type PsaVaultItem
+} from '../shared/psaSelling'
+import { closeSignedInChrome, openSignedInChrome, type ChromeCookie, type SignedInSite } from './fanaticsChrome'
+import { UserFacingError, logSafe } from './errors'
+import {
+  clearStoredPsaTokens,
+  readPsaNotes,
+  readStoredPsaTokens,
+  savePsaNote,
+  saveStoredPsaTokens
+} from './psaStore'
+
+const PARTITION = 'persist:psa-vault'
+const LOGIN_URL = 'https://app.collectors.com/signin'
+const EXPORT_URL = 'https://app.collectors.com/collection/api/download/export?format=csv'
+const ACCESS_COOKIE = 'accessToken'
+const REFRESH_COOKIE = 'refreshToken'
+const DS_COOKIE = 'DS'
+const BROWSER_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+const psaChromeSite: SignedInSite = {
+  id: 'psa',
+  host: 'https://app.collectors.com',
+  domain: '.collectors.com'
+}
+
+type Report = (step: LoadStep) => void
+type Cache = { vaulted: PsaVaultItem[]; listed: PsaVaultItem[]; sold: PsaSoldItem[] }
+
+const quiet: Report = () => {}
+
+let cache: Cache | null = null
+let signInPromise: Promise<void> | null = null
+let signInWindow: BrowserWindow | null = null
+
+function psaSession() {
+  return session.fromPartition(PARTITION)
+}
+
+function clearCache(): void {
+  cache = null
+}
+
+export function hasStoredPsaSession(): boolean {
+  return readStoredPsaTokens() !== null
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function chromeCookie(name: string, value: string): ChromeCookie {
+  return { name, value }
+}
+
+async function cookieValue(name: string): Promise<string | null> {
+  const cookies = await Promise.race([
+    Promise.all([
+      psaSession().cookies.get({ url: 'https://app.collectors.com', name }),
+      psaSession().cookies.get({ url: 'https://collectors.com', name })
+    ]).then(([appCookies, apex]) => [...appCookies, ...apex]),
+    delay(800).then(() => null)
+  ])
+  if (!cookies) return null
+  const match = cookies.find((cookie) => cookie.value)
+  return match?.value ?? null
+}
+
+async function pageCookie(win: BrowserWindow, name: string): Promise<string | null> {
+  if (win.isDestroyed()) return null
+  try {
+    const raw = await win.webContents.executeJavaScript('document.cookie', true)
+    if (typeof raw !== 'string') return null
+    const part = raw.split('; ').find((item) => item.startsWith(`${name}=`))
+    return part ? decodeURIComponent(part.slice(name.length + 1)) : null
+  } catch (error) {
+    logSafe(error)
+    return null
+  }
+}
+
+function authPage(url: string): boolean {
+  try {
+    const pathName = new URL(url).pathname
+    return (
+      pathName === '/signin' ||
+      pathName.startsWith('/signin/') ||
+      pathName === '/setup-mfa' ||
+      pathName.startsWith('/setup-mfa/') ||
+      pathName === '/unauthredirect'
+    )
+  } catch {
+    return true
+  }
+}
+
+async function rememberTokens(accessToken: string, refreshToken: string | null): Promise<void> {
+  saveStoredPsaTokens(accessToken, refreshToken)
+  const expirationDate = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30
+  const jar = psaSession().cookies
+  await Promise.all(
+    [
+      [ACCESS_COOKIE, accessToken],
+      refreshToken ? [REFRESH_COOKIE, refreshToken] : null
+    ]
+      .filter((entry): entry is [string, string] => Boolean(entry))
+      .map(([name, value]) =>
+        jar
+          .set({
+            url: 'https://app.collectors.com',
+            name,
+            value,
+            secure: true,
+            httpOnly: false,
+            sameSite: 'no_restriction',
+            expirationDate
+          })
+          .catch((error) => logSafe(error))
+      )
+  )
+}
+
+async function ensureSessionCookies(): Promise<{ accessToken: string; refreshToken: string | null }> {
+  const stored = readStoredPsaTokens()
+  const accessToken = (await cookieValue(ACCESS_COOKIE)) ?? stored?.accessToken ?? null
+  const refreshToken = (await cookieValue(REFRESH_COOKIE)) ?? stored?.refreshToken ?? null
+  if (!accessToken) {
+    clearStoredPsaTokens()
+    clearCache()
+    throw new UserFacingError('Sign in again to PSA Vault.')
+  }
+  await rememberTokens(accessToken, refreshToken)
+  return { accessToken, refreshToken }
+}
+
+async function fetchVaultData(report: Report): Promise<Cache> {
+  const tokens = await ensureSessionCookies()
+  report({ id: 'vaulted cards', label: 'Loading vaulted cards' })
+  const response = await psaSession().fetch(EXPORT_URL, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'text/csv,text/plain,*/*',
+      Authorization: `Bearer ${tokens.accessToken}`,
+      Referer: 'https://app.collectors.com/collection/vaulted'
+    },
+    signal: AbortSignal.timeout(45_000)
+  })
+  if (response.status === 401 || response.status === 403) {
+    clearStoredPsaTokens()
+    clearCache()
+    throw new UserFacingError('Sign in again to PSA Vault.')
+  }
+  if (!response.ok) {
+    throw new UserFacingError('PSA Vault collection could not be downloaded. Try Refresh.')
+  }
+  const csvText = await response.text()
+  if (/^\s*<!DOCTYPE html|^\s*<html/i.test(csvText) || /sign in/i.test(csvText.slice(0, 400))) {
+    clearStoredPsaTokens()
+    clearCache()
+    throw new UserFacingError('Sign in again to PSA Vault.')
+  }
+  report({ id: 'listed cards', label: 'Loading listed cards' })
+  const parsed = parsePsaCollectionCsv(csvText)
+  report({ id: 'sold cards', label: 'Loading sold cards' })
+  if (parsed.vaulted.length === 0 && parsed.listed.length === 0 && parsed.sold.length === 0) {
+    // Empty vault is valid — board builder returns empty status.
+    return parsed
+  }
+  return parsed
+}
+
+function boardFrom(cacheData: Cache): PsaSellingSnapshot {
+  return buildPsaSellingBoard(cacheData.vaulted, cacheData.listed, cacheData.sold, readPsaNotes())
+}
+
+export async function psaSellingBoard(refresh: boolean, report: Report = quiet): Promise<PsaSellingSnapshot> {
+  if (!hasStoredPsaSession()) return { status: 'signed-out' }
+  if (refresh || !cache) cache = await fetchVaultData(report)
+  report({ id: 'prepare', label: 'Preparing your vault' })
+  return boardFrom(cache)
+}
+
+export async function updatePsaItem(input: { id: string; purchasePrice: number | null }): Promise<PsaSellingSnapshot> {
+  if (!input.id) throw new UserFacingError('That card could not be updated.')
+  savePsaNote(input.id, { purchasePrice: input.purchasePrice })
+  if (!hasStoredPsaSession()) return { status: 'signed-out' }
+  if (!cache) cache = await fetchVaultData(quiet)
+  return boardFrom(cache)
+}
+
+export function parsePsaUpdate(input: unknown): { id: string; purchasePrice: number | null } {
+  const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+  const id = typeof record.id === 'string' ? record.id.trim() : ''
+  if (!id) throw new UserFacingError('That card could not be updated.')
+  return { id, purchasePrice: parsePurchasePrice(record.purchasePrice) }
+}
+
+export async function openPsaListing(url: string): Promise<void> {
+  if (!isPsaCardUrl(url)) throw new UserFacingError('That PSA Vault card could not be opened.')
+  const tokens = await ensureSessionCookies()
+  const cookies: ChromeCookie[] = [chromeCookie(ACCESS_COOKIE, tokens.accessToken)]
+  if (tokens.refreshToken) cookies.push(chromeCookie(REFRESH_COOKIE, tokens.refreshToken))
+  const ds = await cookieValue(DS_COOKIE)
+  if (ds) cookies.push(chromeCookie(DS_COOKIE, ds))
+  await openSignedInChrome(url, cookies, psaChromeSite)
+}
+
+async function clearLoginStorage(): Promise<void> {
+  await psaSession().clearStorageData()
+}
+
+async function runPsaSignIn(report: Report): Promise<void> {
+  await clearLoginStorage()
+  clearStoredPsaTokens()
+  clearCache()
+  const win = new BrowserWindow({
+    width: 960,
+    height: 820,
+    show: true,
+    title: 'Sign in to PSA Vault',
+    webPreferences: {
+      session: psaSession(),
+      partition: PARTITION,
+      nodeIntegration: false,
+      contextIsolation: true
+    }
+  })
+  signInWindow = win
+  win.setMenuBarVisibility(false)
+
+  let settled = false
+  const done = new Promise<void>((resolve, reject) => {
+    const fail = (message: string): void => {
+      if (settled) return
+      settled = true
+      reject(new UserFacingError(message))
+    }
+    const succeed = (): void => {
+      if (settled) return
+      settled = true
+      resolve()
+    }
+
+    win.on('closed', () => {
+      if (signInWindow === win) signInWindow = null
+      fail('PSA Vault sign-in was cancelled.')
+    })
+
+    const poll = async (): Promise<void> => {
+      while (!settled && !win.isDestroyed()) {
+        const url = win.webContents.getURL()
+        report({ id: 'sign-in', label: authPage(url) ? 'Waiting for PSA Vault sign-in' : 'Saving your PSA session' })
+        if (!authPage(url)) {
+          const access =
+            (await pageCookie(win, ACCESS_COOKIE)) ??
+            (await cookieValue(ACCESS_COOKIE)) ??
+            (await pageCookie(win, DS_COOKIE)) ??
+            (await cookieValue(DS_COOKIE))
+          const refresh = (await pageCookie(win, REFRESH_COOKIE)) ?? (await cookieValue(REFRESH_COOKIE))
+          if (access) {
+            const token = (await cookieValue(ACCESS_COOKIE)) ?? (await pageCookie(win, ACCESS_COOKIE)) ?? access
+            await rememberTokens(token, refresh)
+            succeed()
+            if (!win.isDestroyed()) win.close()
+            return
+          }
+        }
+        await delay(700)
+      }
+    }
+
+    void win
+      .loadURL(LOGIN_URL, { userAgent: BROWSER_UA })
+      .then(() => {
+        report({ id: 'open', label: 'Opening PSA Vault' })
+        void poll()
+      })
+      .catch((error) => {
+        logSafe(error)
+        fail('PSA Vault could not be opened.')
+      })
+  })
+
+  await done
+}
+
+export function signInToPsa(report: Report = quiet): Promise<void> {
+  if (!signInPromise) {
+    signInPromise = runPsaSignIn(report).finally(() => {
+      signInPromise = null
+    })
+  }
+  return signInPromise
+}
+
+export async function signOutOfPsa(): Promise<void> {
+  if (signInWindow && !signInWindow.isDestroyed()) signInWindow.close()
+  clearStoredPsaTokens()
+  clearCache()
+  await psaSession().clearStorageData().catch((error) => logSafe(error))
+  await closeSignedInChrome(psaChromeSite)
+}

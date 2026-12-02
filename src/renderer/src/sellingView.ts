@@ -190,11 +190,11 @@ function overviewCard(): HTMLElement {
   const metrics = el('div', 'metrics selling-metrics has-six')
   for (const metric of [
     { label: 'FanCash', value: money(snapshot.fanCash) },
+    { label: 'Cards', value: formatCount(snapshot.cardCount) },
     { label: 'Value in vault', value: formatUsd(snapshot.vaultValue) },
     { label: 'Value pending shipment', value: formatUsd(snapshot.pendingShipmentValue) },
-    { label: 'Total value', value: formatUsd(snapshot.totalValue) },
-    { label: 'Cards', value: formatCount(snapshot.cardCount) },
-    { label: 'Pending sales', value: formatUsd(snapshot.pendingSalesTotal) }
+    { label: 'Pending sales', value: formatUsd(snapshot.pendingSalesTotal) },
+    { label: 'Total value', value: formatUsd(snapshot.totalValue) }
   ]) {
     const block = el('div', 'metric')
     block.append(el('p', 'metric-label', metric.label), el('p', 'metric-value', metric.value))
@@ -205,7 +205,7 @@ function overviewCard(): HTMLElement {
     el(
       'p',
       'note',
-      'Value in vault and value pending shipment use purchase price. Total value adds FanCash to both.'
+      'Value in vault and value pending shipment use purchase price. Total value adds FanCash, both purchase-price totals, and pending sales.'
     )
   )
   if (snapshot.listed.length === 0 && snapshot.pending.length === 0 && snapshot.shipping.length === 0 && snapshot.unlisted.length === 0) {

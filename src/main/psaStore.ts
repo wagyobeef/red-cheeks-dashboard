@@ -1,0 +1,88 @@
+import { app, safeStorage } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import { parsePurchasePrice, type PsaPurchaseNote } from '../shared/psaSelling'
+import { UserFacingError } from './errors'
+
+type Persisted = {
+  accessTokenEncrypted?: string
+  refreshTokenEncrypted?: string
+  notes?: Record<string, { purchasePrice?: unknown }>
+}
+
+function filePath(): string {
+  return path.join(app.getPath('userData'), 'psa.json')
+}
+
+function readPersisted(): Persisted {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath(), 'utf8')) as unknown
+    if (typeof parsed !== 'object' || parsed === null) return {}
+    return parsed as Persisted
+  } catch {
+    return {}
+  }
+}
+
+function writePersisted(data: Persisted): void {
+  const target = filePath()
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, JSON.stringify(data), { encoding: 'utf8', mode: 0o600 })
+  fs.chmodSync(target, 0o600)
+}
+
+function encrypt(value: string): string {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new UserFacingError('This computer cannot encrypt saved credentials.')
+  }
+  return safeStorage.encryptString(value).toString('base64')
+}
+
+function decrypt(value: string | undefined): string | null {
+  if (!value) return null
+  try {
+    return safeStorage.decryptString(Buffer.from(value, 'base64'))
+  } catch {
+    return null
+  }
+}
+
+export function readPsaNotes(): Record<string, PsaPurchaseNote> {
+  const notes = readPersisted().notes ?? {}
+  const parsed: Record<string, PsaPurchaseNote> = {}
+  for (const [id, note] of Object.entries(notes)) {
+    if (!id || typeof note !== 'object' || note === null) continue
+    parsed[id] = { purchasePrice: parsePurchasePrice(note.purchasePrice) }
+  }
+  return parsed
+}
+
+export function savePsaNote(id: string, note: PsaPurchaseNote): void {
+  const data = readPersisted()
+  const notes = { ...data.notes }
+  if (note.purchasePrice === null) delete notes[id]
+  else notes[id] = { purchasePrice: note.purchasePrice }
+  data.notes = notes
+  writePersisted(data)
+}
+
+export function readStoredPsaTokens(): { accessToken: string; refreshToken: string | null } | null {
+  const accessToken = decrypt(readPersisted().accessTokenEncrypted)
+  if (!accessToken) return null
+  return { accessToken, refreshToken: decrypt(readPersisted().refreshTokenEncrypted) }
+}
+
+export function saveStoredPsaTokens(accessToken: string, refreshToken: string | null): void {
+  const data = readPersisted()
+  data.accessTokenEncrypted = encrypt(accessToken)
+  if (refreshToken) data.refreshTokenEncrypted = encrypt(refreshToken)
+  else delete data.refreshTokenEncrypted
+  writePersisted(data)
+}
+
+export function clearStoredPsaTokens(): void {
+  const data = readPersisted()
+  delete data.accessTokenEncrypted
+  delete data.refreshTokenEncrypted
+  writePersisted(data)
+}

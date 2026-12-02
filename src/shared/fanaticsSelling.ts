@@ -462,14 +462,15 @@ export function buildSellingBoard(
   const knownProfit = pending.filter((item) => item.profit !== null)
   const vault = roundMoney(vaultValue)
   const pendingShip = roundMoney(pendingShipmentValue)
+  const pendingSalesTotal = roundMoney(pending.reduce((sum, item) => sum + item.salePrice, 0))
   return {
     status: 'ready',
     fanCash,
     vaultValue: vault,
     pendingShipmentValue: pendingShip,
-    totalValue: roundMoney((fanCash ?? 0) + vault + pendingShip),
+    totalValue: roundMoney((fanCash ?? 0) + vault + pendingShip + pendingSalesTotal),
     cardCount: cards.length,
-    pendingSalesTotal: roundMoney(pending.reduce((sum, item) => sum + item.salePrice, 0)),
+    pendingSalesTotal,
     pendingProfit: knownProfit.length === 0 ? null : roundMoney(knownProfit.reduce((sum, item) => sum + (item.profit ?? 0), 0)),
     listed,
     pending,

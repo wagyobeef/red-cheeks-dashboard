@@ -6,10 +6,11 @@ import { altPanel, bindAlt, loadAlt } from './altView'
 import { bindFanatics, fanaticsPanel, loadFanatics } from './fanaticsView'
 import { altSellingPanel, bindAltSelling, loadAltSelling } from './altSellingView'
 import { bindSelling, loadSelling, sellingPanel } from './sellingView'
+import { bindPsaSelling, loadPsaSelling, psaSellingPanel } from './psaSellingView'
 import { bindTools, toolsPanel } from './toolsView'
 import './styles.css'
 
-type Tab = 'home' | 'fanatics' | 'alt' | 'selling' | 'alt-selling' | 'tools'
+type Tab = 'home' | 'fanatics' | 'alt' | 'selling' | 'alt-selling' | 'psa-selling' | 'tools'
 
 type MonthlyMetric = 'profit' | 'purchase' | 'sale'
 
@@ -132,6 +133,7 @@ function render(): void {
     navButton('Fanatics Selling', 'selling'),
     navButton('Alt Auctions', 'alt'),
     navButton('Alt Selling', 'alt-selling'),
+    navButton('PSA Selling', 'psa-selling'),
     navButton('Tools', 'tools')
   )
   sidebar.append(nav)
@@ -166,11 +168,13 @@ function render(): void {
           ? sellingPanel()
           : tab === 'alt-selling'
             ? altSellingPanel()
-            : tab === 'tools'
-              ? toolsPanel()
-              : mode === 'setup'
-                ? setupCard()
-                : overviewStack()
+            : tab === 'psa-selling'
+              ? psaSellingPanel()
+              : tab === 'tools'
+                ? toolsPanel()
+                : mode === 'setup'
+                  ? setupCard()
+                  : overviewStack()
   content.append(panel)
   shell.append(sidebar, content)
   appRoot.append(shell)
@@ -189,6 +193,7 @@ function navButton(label: string, id: Tab): HTMLButtonElement {
     else if (id === 'alt') void loadAlt(false)
     else if (id === 'selling') void loadSelling(false)
     else if (id === 'alt-selling') void loadAltSelling(false)
+    else if (id === 'psa-selling') void loadPsaSelling(false)
     else render()
   })
   return node
@@ -656,5 +661,6 @@ bindFanatics(render)
 bindAlt(render)
 bindSelling(render)
 bindAltSelling(render)
+bindPsaSelling(render)
 bindTools(render)
 void boot()

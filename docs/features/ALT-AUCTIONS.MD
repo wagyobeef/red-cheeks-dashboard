@@ -27,6 +27,7 @@ The user should be able to view overall data for the current auction cycle at a 
 3. Total value of current bids for winning lots INCLUDING buyer's premium
 4. Total value of max bids for winning lots INCLUDING buyer's premium
    For context, on Alt, the amount one pays on a winning auction is not strictly the bid price. A 20% buyer's premium is added on top of the bid price, so this is the value we care about when reporting data in the tab. As a result, data points #3 and #4 are totals of the bids INCLUDING buyer premiums.
+5. Number of lots being watched for this auction cycle
 
 Alt has an existing current bids page on their site, where you can view the lots that you are watching and also any lots that you have bid on, regardless of winning/outbid status.
 

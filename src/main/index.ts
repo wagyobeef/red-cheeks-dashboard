@@ -6,6 +6,15 @@ import type { LoadStep } from '../shared/fanatics'
 import { altSellingBoard } from './altSelling'
 import { sellingBoard } from './fanaticsSelling'
 import {
+  hasStoredPsaSession,
+  openPsaListing,
+  parsePsaUpdate,
+  psaSellingBoard,
+  signInToPsa,
+  signOutOfPsa,
+  updatePsaItem
+} from './psa'
+import {
   altBoard,
   hasStoredAltSession,
   openAltListing,
@@ -69,7 +78,13 @@ if (smokeRun) {
 
 function progressReport(
   sender: WebContents,
-  channel: 'fanatics:progress' | 'fanatics:selling-progress' | 'alt:progress' | 'alt:selling-progress'
+  channel:
+    | 'fanatics:progress'
+    | 'fanatics:selling-progress'
+    | 'alt:progress'
+    | 'alt:selling-progress'
+    | 'psa:selling-progress'
+    | 'psa:progress'
 ): (step: LoadStep) => void {
   return (step) => {
     if (sender.isDestroyed()) return
@@ -249,6 +264,51 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.handle('psa:session', () => ({ signedIn: hasStoredPsaSession() }))
+
+  ipcMain.handle('psa:sign-in', async (event) => {
+    try {
+      await signInToPsa(progressReport(event.sender, 'psa:progress'))
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'PSA Vault sign-in failed.') }
+    }
+  })
+
+  ipcMain.handle('psa:sign-out', async () => {
+    try {
+      await signOutOfPsa()
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'PSA Vault sign-out failed.') }
+    }
+  })
+
+  ipcMain.handle('psa:selling', async (event, input: unknown) => {
+    try {
+      return await psaSellingBoard(requestedRefresh(input), progressReport(event.sender, 'psa:selling-progress'))
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'PSA Vault could not be read.') }
+    }
+  })
+
+  ipcMain.handle('psa:update', async (_event, input: unknown) => {
+    try {
+      return await updatePsaItem(parsePsaUpdate(input))
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'That card could not be updated.') }
+    }
+  })
+
+  ipcMain.handle('psa:open', async (_event, url: unknown) => {
+    try {
+      await openPsaListing(typeof url === 'string' ? url : '')
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'That PSA Vault card could not be opened.') }
+    }
+  })
+
   ipcMain.handle('overview:get', async (_event, input: unknown) => {
     try {
       const secrets = getSecrets()
@@ -343,6 +403,11 @@ async function runSmoke(win: BrowserWindow): Promise<void> {
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Alt Selling').click()
   `)
   checks.push(await waitForText(win, 'Sign in to Alt'))
+
+  await win.webContents.executeJavaScript(`
+    [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'PSA Selling').click()
+  `)
+  checks.push(await waitForText(win, 'Sign in to PSA Vault'))
 
   await win.webContents.executeJavaScript(`
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Tools').click()

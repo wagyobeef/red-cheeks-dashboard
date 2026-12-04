@@ -1,5 +1,5 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
-import { formatCount, formatUsd } from '../../shared/present'
+import { formatCount, formatLastUpdated, formatUsd } from '../../shared/present'
 import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
 import { parsePurchasePrice, psaCardUrl } from '../../shared/psaSelling'
 
@@ -13,6 +13,7 @@ let busy: Busy = null
 let banner: Banner | null = null
 let steps: LoadStep[] = []
 let progressToken = 0
+let statusClock: ReturnType<typeof setInterval> | null = null
 
 export function bindPsaSelling(render: () => void): void {
   requestRender = render
@@ -22,6 +23,13 @@ export function bindPsaSelling(render: () => void): void {
       snapshot = next
       requestRender()
     })
+  }
+  if (!statusClock) {
+    statusClock = setInterval(() => {
+      if (busy || snapshot?.status !== 'ready') return
+      if (!document.querySelector('.sell-psa-vaulted')) return
+      requestRender()
+    }, 15_000)
   }
 }
 
@@ -206,6 +214,7 @@ function overviewCard(): HTMLElement {
     card.append(el('p', 'lede', 'Nothing is vaulted right now.'))
   }
   card.append(signOutButton())
+  if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
   return card
 }
 
@@ -221,7 +230,13 @@ function signOutButton(): HTMLButtonElement {
 
 function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
   const card = el('section', 'card wide')
-  card.append(el('h2', undefined, 'Vaulted cards'))
+  const header = el('div', 'card-header')
+  header.append(el('h2', undefined, 'Vaulted cards'))
+  const updatedAt = snapshot?.status === 'ready' ? snapshot.likesUpdatedAt : null
+  header.append(
+    el('p', 'note', updatedAt ? `Last updated ${formatLastUpdated(updatedAt)}` : 'Likes updating…')
+  )
+  card.append(header)
   card.append(el('p', 'note bid-note', `${cardsLabel(items.length)} in vault · listed cards first`))
   const list = el('div', 'bid-list')
   const block = el('section', 'bid-section sell-psa-vaulted')

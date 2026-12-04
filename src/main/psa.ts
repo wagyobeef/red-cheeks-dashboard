@@ -63,10 +63,6 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function chromeCookie(name: string, value: string): ChromeCookie {
-  return { name, value }
-}
-
 async function cookieValue(name: string): Promise<string | null> {
   const cookies = await Promise.race([
     Promise.all([
@@ -167,8 +163,23 @@ function withCachedLikes(items: CacheItem[]): PsaVaultItem[] {
   }))
 }
 
+function latestLikesUpdatedAt(): number | null {
+  let latest = 0
+  for (const entry of Object.values(readPsaLikes())) {
+    if (entry.updatedAt > latest) latest = entry.updatedAt
+  }
+  return latest > 0 ? latest : null
+}
+
 function boardFrom(cacheData: Cache): PsaSellingSnapshot {
-  return buildPsaSellingBoard(withCachedLikes(cacheData.vaulted), withCachedLikes(cacheData.listed), cacheData.sold, readPsaNotes())
+  return buildPsaSellingBoard(
+    withCachedLikes(cacheData.vaulted),
+    withCachedLikes(cacheData.listed),
+    cacheData.sold,
+    readPsaNotes(),
+    Date.now(),
+    latestLikesUpdatedAt()
+  )
 }
 
 function publishLikesUpdate(): void {
@@ -218,13 +229,48 @@ export function parsePsaUpdate(input: unknown): { id: string; purchasePrice: num
   return { id, purchasePrice: parsePurchasePrice(record.purchasePrice) }
 }
 
+async function collectorsChromeCookies(): Promise<ChromeCookie[]> {
+  await ensureSessionCookies()
+  const jar = await psaSession().cookies.get({ url: 'https://app.collectors.com' })
+  const wanted = new Set([ACCESS_COOKIE, REFRESH_COOKIE, DS_COOKIE, 'DSR', 'idToken', 'collectors_id'])
+  const cookies: ChromeCookie[] = []
+  for (const cookie of jar) {
+    if (!wanted.has(cookie.name) || !cookie.value) continue
+    // Collectors keeps access/refresh/idToken as host-only on app.collectors.com.
+    // Passing `.collectors.com` makes a fresh Chrome profile drop the session.
+    const hostOnly = Boolean(cookie.hostOnly) || !cookie.domain?.startsWith('.')
+    cookies.push({
+      name: cookie.name,
+      value: cookie.value,
+      httpOnly: Boolean(cookie.httpOnly),
+      secure: cookie.secure !== false,
+      sameSite:
+        cookie.sameSite === 'no_restriction' ? 'None' : cookie.sameSite === 'strict' ? 'Strict' : 'Lax',
+      path: cookie.path || '/',
+      ...(hostOnly ? {} : { domain: cookie.domain || psaChromeSite.domain }),
+      ...(typeof cookie.expirationDate === 'number' ? { expires: cookie.expirationDate } : {})
+    })
+  }
+  if (!cookies.some((cookie) => cookie.name === ACCESS_COOKIE)) {
+    const stored = readStoredPsaTokens()
+    if (!stored?.accessToken) throw new UserFacingError('Sign in again to PSA Vault.')
+    cookies.push({ name: ACCESS_COOKIE, value: stored.accessToken, httpOnly: true, secure: true, sameSite: 'Lax' })
+    if (stored.refreshToken) {
+      cookies.push({
+        name: REFRESH_COOKIE,
+        value: stored.refreshToken,
+        httpOnly: true,
+        secure: true,
+        sameSite: 'Lax'
+      })
+    }
+  }
+  return cookies
+}
+
 export async function openPsaListing(url: string): Promise<void> {
   if (!isPsaCardUrl(url)) throw new UserFacingError('That PSA Vault card could not be opened.')
-  const tokens = await ensureSessionCookies()
-  const cookies: ChromeCookie[] = [chromeCookie(ACCESS_COOKIE, tokens.accessToken)]
-  if (tokens.refreshToken) cookies.push(chromeCookie(REFRESH_COOKIE, tokens.refreshToken))
-  const ds = await cookieValue(DS_COOKIE)
-  if (ds) cookies.push(chromeCookie(DS_COOKIE, ds))
+  const cookies = await collectorsChromeCookies()
   await openSignedInChrome(url, cookies, psaChromeSite)
 }
 

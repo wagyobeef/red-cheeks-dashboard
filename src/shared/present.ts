@@ -31,6 +31,15 @@ export function formatCount(value: number): string {
   }).format(value)
 }
 
+export function formatLastUpdated(at: number, now = Date.now()): string {
+  const seconds = Math.max(0, Math.round((now - at) / 1000))
+  if (seconds < 5) return 'just now'
+  if (seconds < 60) return `${seconds}s ago`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes}m ago`
+  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
 function readyMetrics(totals: YearlyTotals): PresentedMetric[] {
   return [
     { label: 'Purchase volume', value: formatUsd(totals.bought) },

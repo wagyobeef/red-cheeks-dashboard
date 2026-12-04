@@ -6,13 +6,15 @@ import path from 'node:path'
 import { logSafe } from './errors'
 import { readPsaLikes, savePsaLike } from './psaStore'
 
-const INTERVAL_MS = 30_000
+const FAST_INTERVAL_MS = 15_000
+const SLOW_INTERVAL_MS = 30_000
 const BURST = 5
 
 type ListedTarget = { id: string; ebayItemId: string }
 
 let queue: ListedTarget[] = []
 let timer: NodeJS.Timeout | null = null
+let scheduled = false
 let running = false
 let onUpdated: (() => void) | null = null
 let chromePort: number | null = null
@@ -226,14 +228,25 @@ function pickOldest(targets: ListedTarget[]): ListedTarget | null {
 async function refreshOne(): Promise<boolean> {
   const target = pickOldest(queue)
   if (!target?.ebayItemId) return false
+  const previous = readPsaLikes()[target.id]
   try {
     const likes = await scrapeEbayWatchers(target.ebayItemId)
-    savePsaLike(target.id, { likes, ebayItemId: target.ebayItemId, updatedAt: Date.now() })
+    // Keep the last known count when the scrape misses — persistence should accumulate.
+    savePsaLike(target.id, {
+      likes: likes ?? previous?.likes ?? null,
+      ebayItemId: target.ebayItemId,
+      updatedAt: Date.now()
+    })
     onUpdated?.()
     return likes !== null
   } catch (error) {
     logSafe(error)
-    savePsaLike(target.id, { likes: readPsaLikes()[target.id]?.likes ?? null, ebayItemId: target.ebayItemId, updatedAt: Date.now() })
+    savePsaLike(target.id, {
+      likes: previous?.likes ?? null,
+      ebayItemId: target.ebayItemId,
+      updatedAt: Date.now()
+    })
+    onUpdated?.()
     return false
   }
 }
@@ -268,19 +281,40 @@ export function syncPsaLikesQueue(listed: Array<{ id: string; ebayItemId: string
   void known
 }
 
+function hasMissingLikes(): boolean {
+  if (queue.length === 0) return false
+  const likes = readPsaLikes()
+  return queue.some((item) => likes[item.id]?.likes == null)
+}
+
+function intervalMs(): number {
+  return hasMissingLikes() ? FAST_INTERVAL_MS : SLOW_INTERVAL_MS
+}
+
+function scheduleNext(): void {
+  if (!scheduled) return
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => {
+    void tick().finally(() => {
+      scheduleNext()
+    })
+  }, intervalMs())
+}
+
 export async function startPsaLikesScheduler(): Promise<void> {
-  if (timer) return
+  if (scheduled) return
+  scheduled = true
   // Initial burst of oldest listings.
   for (let i = 0; i < BURST; i++) {
+    if (!scheduled) return
     await tick()
     await delay(250)
   }
-  timer = setInterval(() => {
-    void tick()
-  }, INTERVAL_MS)
+  scheduleNext()
 }
 
 export function stopPsaLikesScheduler(): void {
-  if (timer) clearInterval(timer)
+  scheduled = false
+  if (timer) clearTimeout(timer)
   timer = null
 }

@@ -114,9 +114,19 @@ export function savePsaLike(
   if (!id) return
   const data = readPersisted()
   const likes = { ...data.likes }
+  const previous = likes[id]
+  const previousLikes =
+    previous && typeof previous === 'object' && typeof previous.likes === 'number' && Number.isFinite(previous.likes)
+      ? Math.max(0, Math.round(previous.likes))
+      : null
+  const previousEbay =
+    previous && typeof previous === 'object' && typeof previous.ebayItemId === 'string' && previous.ebayItemId.trim()
+      ? previous.ebayItemId.trim()
+      : null
+  // Never wipe a known count with null — failed eBay scrapes should not empty the table.
   likes[id] = {
-    likes: entry.likes,
-    ebayItemId: entry.ebayItemId,
+    likes: entry.likes ?? previousLikes,
+    ebayItemId: entry.ebayItemId ?? previousEbay,
     updatedAt: entry.updatedAt ?? Date.now()
   }
   data.likes = likes

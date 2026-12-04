@@ -38,6 +38,7 @@ export type PsaSellingSnapshot =
       reportedCost: number
       cardCount: number
       pendingSalesTotal: number
+      likesUpdatedAt: number | null
       vaulted: PsaVaultedCard[]
     }
   | { status: 'empty'; message: string }
@@ -416,7 +417,8 @@ export function buildPsaSellingBoard(
   listed: readonly PsaVaultItem[],
   sold: readonly PsaSoldItem[],
   notes: Record<string, PsaPurchaseNote>,
-  now = Date.now()
+  now = Date.now(),
+  likesUpdatedAt: number | null = null
 ): PsaSellingSnapshot {
   const today = Math.floor(now / 86_400_000)
   const byId = new Map<string, PsaVaultItem>()
@@ -484,6 +486,7 @@ export function buildPsaSellingBoard(
     reportedCost: roundMoney(reportedCost),
     cardCount: rows.length,
     pendingSalesTotal,
+    likesUpdatedAt,
     vaulted: rows
   }
 }

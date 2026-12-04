@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
@@ -9,6 +9,11 @@ export type ChromeCookie = {
   name: string
   value: string
   expires?: number
+  httpOnly?: boolean
+  secure?: boolean
+  sameSite?: 'Strict' | 'Lax' | 'None'
+  path?: string
+  domain?: string
 }
 
 export type SignedInSite = {
@@ -115,12 +120,42 @@ async function waitForChrome(port: number): Promise<boolean> {
   return false
 }
 
+/** Find a live --remote-debugging-port for this profile (port file can go missing after handoff). */
+function discoverProfilePort(site: SignedInSite): number | null {
+  const dir = profileDir(site)
+  try {
+    const output = execFileSync('/bin/ps', ['-ax', '-o', 'command='], {
+      encoding: 'utf8',
+      maxBuffer: 8 * 1024 * 1024
+    })
+    for (const line of output.split('\n')) {
+      if (!line.includes(dir) || !line.includes('--remote-debugging-port=')) continue
+      const match = line.match(/--remote-debugging-port=(\d+)/)
+      if (!match) continue
+      const port = Number(match[1])
+      if (Number.isInteger(port) && port > 0 && port < 65536) return port
+    }
+  } catch (error) {
+    logSafe(error)
+  }
+  return null
+}
+
+async function adoptChrome(site: SignedInSite, port: number, reuseBlankTab: boolean): Promise<number> {
+  const runtime = runtimeFor(site)
+  runtime.debugPort = port
+  runtime.reuseBlankTab = reuseBlankTab
+  writePort(site, port)
+  return port
+}
+
 async function ensureChrome(site: SignedInSite): Promise<number> {
   const runtime = runtimeFor(site)
-  const saved = runtime.debugPort ?? readPort(site)
-  if (saved !== null && (await isDebuggableChrome(saved))) {
-    runtime.debugPort = saved
-    return saved
+  const known = [runtime.debugPort, readPort(site), discoverProfilePort(site)]
+  for (const candidate of known) {
+    if (candidate !== null && (await isDebuggableChrome(candidate))) {
+      return adoptChrome(site, candidate, false)
+    }
   }
 
   const binary = chromeBinary()
@@ -142,11 +177,14 @@ async function ensureChrome(site: SignedInSite): Promise<number> {
     { detached: true, stdio: 'ignore' }
   )
   child.unref()
-  if (!(await waitForChrome(port))) throw new UserFacingError('Google Chrome could not be opened.')
-  runtime.debugPort = port
-  runtime.reuseBlankTab = true
-  writePort(site, port)
-  return port
+  if (await waitForChrome(port)) return adoptChrome(site, port, true)
+
+  // macOS reuses the profile singleton and ignores the new debugging port.
+  const recovered = discoverProfilePort(site)
+  if (recovered !== null && (await isDebuggableChrome(recovered))) {
+    return adoptChrome(site, recovered, false)
+  }
+  throw new UserFacingError('Google Chrome could not be opened.')
 }
 
 type CdpMessage = { id?: number; result?: Record<string, unknown>; error?: { message?: string } }
@@ -197,15 +235,21 @@ function command(socket: WebSocket, method: string, params: Record<string, unkno
   return result
 }
 
+type ChromePage = { type?: string; url?: string; webSocketDebuggerUrl?: string }
+
+async function listPages(port: number): Promise<ChromePage[]> {
+  const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2_000) })
+  return (await response.json()) as ChromePage[]
+}
+
 async function listingSocket(site: SignedInSite, port: number): Promise<string> {
   const runtime = runtimeFor(site)
-  if (runtime.reuseBlankTab) {
-    runtime.reuseBlankTab = false
-    const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2_000) })
-    const pages = (await response.json()) as { type?: string; url?: string; webSocketDebuggerUrl?: string }[]
-    const blank = pages.find((page) => page.type === 'page' && page.url === 'about:blank' && page.webSocketDebuggerUrl)
-    if (blank?.webSocketDebuggerUrl) return blank.webSocketDebuggerUrl
-  }
+  runtime.reuseBlankTab = false
+  // Always reuse a visible about:blank tab — spawning Chrome leaves one in front.
+  const blank = (await listPages(port)).find(
+    (page) => page.type === 'page' && page.url === 'about:blank' && page.webSocketDebuggerUrl
+  )
+  if (blank?.webSocketDebuggerUrl) return blank.webSocketDebuggerUrl
 
   const created = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
     method: 'PUT',
@@ -217,29 +261,90 @@ async function listingSocket(site: SignedInSite, port: number): Promise<string> 
   return page.webSocketDebuggerUrl
 }
 
-async function showListing(site: SignedInSite, port: number, url: string, cookies: ChromeCookie[]): Promise<void> {
-  const socket = await connect(await listingSocket(site, port))
+function cookieParams(site: SignedInSite, cookie: ChromeCookie): Record<string, unknown> {
+  return {
+    name: cookie.name,
+    value: cookie.value,
+    url: site.host,
+    path: cookie.path ?? '/',
+    secure: cookie.secure ?? true,
+    httpOnly: cookie.httpOnly ?? false,
+    sameSite: cookie.sameSite ?? 'Lax',
+    ...(cookie.domain ? { domain: cookie.domain } : {}),
+    ...(cookie.expires ? { expires: cookie.expires } : {})
+  }
+}
+
+async function browserDebuggerUrl(port: number): Promise<string> {
+  const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2_000) })
+  const body = (await response.json()) as { webSocketDebuggerUrl?: string }
+  if (!body.webSocketDebuggerUrl) throw new Error('Chrome did not accept a connection.')
+  return body.webSocketDebuggerUrl
+}
+
+async function injectCookies(port: number, site: SignedInSite, cookies: ChromeCookie[]): Promise<void> {
+  const socket = await connect(await browserDebuggerUrl(port))
   try {
+    // Dedicated profiles only — wipe stale/conflicting cookies so host-only tokens win.
+    await command(socket, 'Storage.clearCookies')
+    await command(socket, 'Storage.setCookies', { cookies: cookies.map((cookie) => cookieParams(site, cookie)) })
+    const jar = await command(socket, 'Storage.getCookies')
+    const names = new Set(
+      ((jar.cookies as { name?: string; value?: string }[] | undefined) ?? [])
+        .filter((cookie) => cookie.value)
+        .map((cookie) => cookie.name)
+    )
     for (const cookie of cookies) {
-      const set = await command(socket, 'Network.setCookie', {
-        name: cookie.name,
-        value: cookie.value,
-        url: site.host,
-        domain: site.domain,
-        path: '/',
-        secure: true,
-        httpOnly: false,
-        sameSite: 'Lax',
-        ...(cookie.expires ? { expires: cookie.expires } : {})
-      })
-      if (set.success === false) throw new Error('Chrome did not keep the saved session.')
+      if (!names.has(cookie.name)) throw new Error('Chrome did not keep the saved session.')
     }
-    await command(socket, 'Page.enable')
-    await command(socket, 'Page.navigate', { url })
-    await command(socket, 'Page.bringToFront')
   } finally {
     socket.close()
   }
+}
+
+function activateProfileChrome(site: SignedInSite): void {
+  try {
+    const dir = profileDir(site)
+    const output = execFileSync('/bin/ps', ['-ax', '-o', 'pid=,command='], {
+      encoding: 'utf8',
+      maxBuffer: 8 * 1024 * 1024
+    })
+    for (const line of output.split('\n')) {
+      if (!line.includes(dir) || line.includes('--type=')) continue
+      const pid = Number(line.trim().split(/\s+/)[0])
+      if (!Number.isInteger(pid) || pid <= 0) continue
+      spawn(
+        'osascript',
+        ['-e', `tell application "System Events" to set frontmost of first process whose unix id is ${pid} to true`],
+        { detached: true, stdio: 'ignore' }
+      ).unref()
+      return
+    }
+  } catch (error) {
+    logSafe(error)
+  }
+}
+
+async function showListing(site: SignedInSite, port: number, url: string, cookies: ChromeCookie[]): Promise<void> {
+  await injectCookies(port, site, cookies)
+  const socket = await connect(await listingSocket(site, port))
+  try {
+    await command(socket, 'Page.enable')
+    await command(socket, 'Page.navigate', { url })
+    await command(socket, 'Page.bringToFront')
+    try {
+      const window = await command(socket, 'Browser.getWindowForTarget')
+      const windowId = window.windowId
+      if (typeof windowId === 'number') {
+        await command(socket, 'Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
+      }
+    } catch (error) {
+      logSafe(error)
+    }
+  } finally {
+    socket.close()
+  }
+  activateProfileChrome(site)
 }
 
 async function openNow(site: SignedInSite, url: string, cookies: ChromeCookie[]): Promise<void> {

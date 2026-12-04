@@ -453,7 +453,7 @@ export function buildPsaSellingBoard(
     return {
       id: card.id,
       name: card.name,
-      url: card.url || psaCardUrl(card.id),
+      url: psaCardUrl(card.id),
       purchasePrice,
       listingPrice,
       projectedPayout,

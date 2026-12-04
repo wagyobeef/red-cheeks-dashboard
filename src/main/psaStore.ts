@@ -4,10 +4,17 @@ import path from 'node:path'
 import { parsePurchasePrice, type PsaPurchaseNote } from '../shared/psaSelling'
 import { UserFacingError } from './errors'
 
+export type PsaLikeCacheEntry = {
+  likes: number | null
+  ebayItemId: string | null
+  updatedAt: number
+}
+
 type Persisted = {
   accessTokenEncrypted?: string
   refreshTokenEncrypted?: string
   notes?: Record<string, { purchasePrice?: unknown }>
+  likes?: Record<string, { likes?: unknown; ebayItemId?: unknown; updatedAt?: unknown }>
 }
 
 function filePath(): string {
@@ -84,5 +91,34 @@ export function clearStoredPsaTokens(): void {
   const data = readPersisted()
   delete data.accessTokenEncrypted
   delete data.refreshTokenEncrypted
+  writePersisted(data)
+}
+
+export function readPsaLikes(): Record<string, PsaLikeCacheEntry> {
+  const likes = readPersisted().likes ?? {}
+  const parsed: Record<string, PsaLikeCacheEntry> = {}
+  for (const [id, entry] of Object.entries(likes)) {
+    if (!id || typeof entry !== 'object' || entry === null) continue
+    const value = typeof entry.likes === 'number' && Number.isFinite(entry.likes) ? Math.max(0, Math.round(entry.likes)) : null
+    const ebayItemId = typeof entry.ebayItemId === 'string' && entry.ebayItemId.trim() ? entry.ebayItemId.trim() : null
+    const updatedAt = typeof entry.updatedAt === 'number' && Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0
+    parsed[id] = { likes: value, ebayItemId, updatedAt }
+  }
+  return parsed
+}
+
+export function savePsaLike(
+  id: string,
+  entry: { likes: number | null; ebayItemId: string | null; updatedAt?: number }
+): void {
+  if (!id) return
+  const data = readPersisted()
+  const likes = { ...data.likes }
+  likes[id] = {
+    likes: entry.likes,
+    ebayItemId: entry.ebayItemId,
+    updatedAt: entry.updatedAt ?? Date.now()
+  }
+  data.likes = likes
   writePersisted(data)
 }

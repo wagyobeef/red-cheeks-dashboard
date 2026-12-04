@@ -1,0 +1,228 @@
+import { session } from 'electron'
+import { calendarDay, psaCardUrl, type PsaSoldItem, type PsaVaultItem } from '../shared/psaSelling'
+import { UserFacingError, logSafe } from './errors'
+
+const PARTITION = 'persist:psa-vault'
+const TRPC = 'https://app.collectors.com/collection/api/trpc'
+const BROWSER_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+function psaSession() {
+  return session.fromPartition(PARTITION)
+}
+
+function hexJson(value: unknown): string {
+  return Buffer.from(JSON.stringify(value), 'utf8').toString('hex')
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
+}
+
+function money(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.round(value * 100) / 100
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value.replace(/\$/g, '').replace(/,/g, '').trim())
+    if (Number.isFinite(parsed)) return Math.round(parsed * 100) / 100
+  }
+  return null
+}
+
+function buildName(record: Record<string, unknown>): string {
+  const year = text(record.collectibleYear)
+  const setName = text(record.setName)
+  const setNumber = text(record.setNumber)
+  const subject = text(record.collectibleSubject)
+  const variety = text(record.variety)
+  const head = [year, setName].filter(Boolean).join(' ')
+  const mid = setNumber ? `#${setNumber}` : ''
+  const tail = [subject, variety && variety !== '-' ? variety : ''].filter(Boolean).join(' ')
+  const name = [head, mid, tail].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+  return name || text(record.certNumber) || text(record.id)
+}
+
+export function parseCollectorsCollectible(raw: unknown): (PsaVaultItem & { ebayItemId: string | null; certNumber: string }) | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  // Collectors item id (e.g. 281224973) — not the cert number.
+  const id = text(record.id)
+  if (!id || !/^\d+$/.test(id)) return null
+  const certNumber = text(record.certNumber)
+  const marketplaceStatus = text(record.marketplaceStatus).toUpperCase()
+  const listed = marketplaceStatus === 'LISTED'
+  const listingPrice = listed
+    ? money(record.marketplaceStartingPrice) ?? money(record.marketplacePrice)
+    : money(record.marketplaceStartingPrice) ?? money(record.marketplacePrice)
+  const ebayItemId = text(record.marketplaceRefId) || null
+  return {
+    id,
+    certNumber,
+    name: buildName(record),
+    url: psaCardUrl(id),
+    listingPrice: listed ? listingPrice : null,
+    likes: null,
+    vaultedDay: calendarDay(record.userDateVaultedFrom as string | number | null | undefined),
+    listed,
+    ebayItemId
+  }
+}
+
+export function parseCollectorsSoldCollectible(raw: unknown): PsaSoldItem | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const id = text(record.id)
+  if (!id) return null
+  const payment = record.marketplacePaymentStatus
+  const status =
+    payment === 2 || payment === '2' || text(payment).toUpperCase() === 'AWAITING_PAYOUT'
+      ? 'Processing Payout'
+      : text(record.marketplaceStatus) || text(payment)
+  return {
+    id,
+    name: buildName(record),
+    proceeds: money(record.marketplaceProceedAmount) ?? money(record.marketplacePrice),
+    status
+  }
+}
+
+type ListPage = {
+  collectibles: unknown[]
+  totalItems: number
+  pageOffset: number
+  pageSize: number
+}
+
+async function collectionListPage(input: Record<string, unknown>, accessToken: string): Promise<ListPage> {
+  const url = `${TRPC}/collection.list?input=${encodeURIComponent(JSON.stringify(hexJson(input)))}`
+  const response = await psaSession().fetch(url, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+      Referer: 'https://app.collectors.com/collection/vaulted'
+    },
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (response.status === 401 || response.status === 403) {
+    throw new UserFacingError('Sign in again to PSA Vault.')
+  }
+  if (!response.ok) {
+    throw new UserFacingError('PSA Vault collection could not be loaded. Try Refresh.')
+  }
+  const body = (await response.json()) as unknown
+  const payload =
+    body && typeof body === 'object' && 'result' in body
+      ? ((body as { result?: { data?: { json?: unknown } } }).result?.data?.json as Record<string, unknown> | undefined)
+      : Array.isArray(body)
+        ? ((body[0] as { result?: { data?: { json?: unknown } } } | undefined)?.result?.data?.json as
+            | Record<string, unknown>
+            | undefined)
+        : undefined
+  if (!payload) return { collectibles: [], totalItems: 0, pageOffset: 0, pageSize: 0 }
+  const collectibles = Array.isArray(payload.collectibles) ? payload.collectibles : []
+  return {
+    collectibles,
+    totalItems: typeof payload.totalItems === 'number' ? payload.totalItems : collectibles.length,
+    pageOffset: typeof payload.pageOffset === 'number' ? payload.pageOffset : 0,
+    pageSize: typeof payload.pageSize === 'number' ? payload.pageSize : collectibles.length
+  }
+}
+
+async function collectionListAll(
+  input: Record<string, unknown>,
+  accessToken: string,
+  maxPages = 40
+): Promise<unknown[]> {
+  const pageSize = typeof input.pageSize === 'number' ? input.pageSize : 50
+  const items: unknown[] = []
+  for (let page = 0; page < maxPages; page++) {
+    const result = await collectionListPage({ ...input, cursor: page, pageSize }, accessToken)
+    items.push(...result.collectibles)
+    if (items.length >= result.totalItems || result.collectibles.length === 0) break
+  }
+  return items
+}
+
+function isVaultedStatus(value: unknown): boolean {
+  const status = text(value).toUpperCase().replace(/\s+/g, '_')
+  return status === 'VAULTED'
+}
+
+export async function fetchPsaCollection(accessToken: string): Promise<{
+  vaulted: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }>
+  listed: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }>
+  sold: PsaSoldItem[]
+}> {
+  // Vault status codes from Collectors: 3=VAULTED, 9=VAULTED+listed on marketplace.
+  // Only vaulted cards — do not page the full ACTIVE collection.
+  const [vaultRaw, listedRaw, soldRaw] = await Promise.all([
+    collectionListAll(
+      {
+        collectibleStatusFilters: ['ACTIVE'],
+        vaultStatusFilters: [3, 9],
+        filters: {},
+        sortOrder: 'DESC',
+        sortBy: ['ACQUIRED_DATE'],
+        pageSize: 100
+      },
+      accessToken
+    ),
+    collectionListAll(
+      {
+        collectibleStatusFilters: ['ACTIVE'],
+        listingStatusFilters: [4, 1, 6],
+        listingTypeFilters: [1, 2],
+        filters: {},
+        sortOrder: 'DESC',
+        sortBy: ['LISTING_DETAILS_CREATED_DATE'],
+        pageSize: 100
+      },
+      accessToken
+    ).catch((error) => {
+      logSafe(error)
+      return [] as unknown[]
+    }),
+    collectionListAll(
+      {
+        collectibleStatusFilters: ['SOLD'],
+        listingPaymentStatusFilters: [2],
+        filters: {},
+        pageSize: 100
+      },
+      accessToken
+    ).catch((error) => {
+      logSafe(error)
+      return [] as unknown[]
+    })
+  ])
+
+  const byId = new Map<string, PsaVaultItem & { ebayItemId: string | null; certNumber: string }>()
+  for (const raw of vaultRaw) {
+    if (!raw || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    if (!isVaultedStatus(record.vaultStatus)) continue
+    const item = parseCollectorsCollectible(raw)
+    if (item) byId.set(item.id, item)
+  }
+  for (const raw of listedRaw) {
+    const item = parseCollectorsCollectible(raw)
+    if (!item) continue
+    const existing = byId.get(item.id)
+    if (existing) {
+      byId.set(item.id, {
+        ...existing,
+        listed: true,
+        listingPrice: item.listingPrice ?? existing.listingPrice,
+        ebayItemId: item.ebayItemId ?? existing.ebayItemId,
+        url: item.url || existing.url
+      })
+    } else {
+      byId.set(item.id, { ...item, listed: true })
+    }
+  }
+
+  const vaulted = [...byId.values()]
+  const listed = vaulted.filter((item) => item.listed)
+  const sold = soldRaw.map(parseCollectorsSoldCollectible).filter((item): item is PsaSoldItem => item !== null)
+  return { vaulted, listed, sold }
+}

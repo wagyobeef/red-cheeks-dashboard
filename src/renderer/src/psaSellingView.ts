@@ -1,7 +1,7 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatUsd } from '../../shared/present'
 import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
-import { parsePurchasePrice } from '../../shared/psaSelling'
+import { parsePurchasePrice, psaCardUrl } from '../../shared/psaSelling'
 
 type Banner = { text: string; tone: 'info' | 'error' }
 type Busy = 'load' | 'sign-in' | 'sign-out' | null
@@ -16,6 +16,13 @@ let progressToken = 0
 
 export function bindPsaSelling(render: () => void): void {
   requestRender = render
+  if (window.redCheeks?.onPsaSellingUpdated) {
+    window.redCheeks.onPsaSellingUpdated((next) => {
+      if (busy) return
+      snapshot = next
+      requestRender()
+    })
+  }
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -240,10 +247,10 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   name.append(title)
   name.addEventListener('click', (event) => {
     event.stopPropagation()
-    void openListing(item.url)
+    void openListing(psaCardUrl(item.id))
   })
   row.addEventListener('click', () => {
-    void openListing(item.url)
+    void openListing(psaCardUrl(item.id))
   })
 
   const purchase = el('label', 'bid-market')

@@ -10,10 +10,12 @@ import {
   openPsaListing,
   parsePsaUpdate,
   psaSellingBoard,
+  setPsaSellingLikesListener,
   signInToPsa,
   signOutOfPsa,
   updatePsaItem
 } from './psa'
+import type { PsaSellingSnapshot } from '../shared/psaSelling'
 import {
   altBoard,
   hasStoredAltSession,
@@ -306,6 +308,12 @@ function registerIpc(): void {
       return { ok: true as const }
     } catch (error) {
       return { ok: false as const, message: userMessage(error, 'That PSA Vault card could not be opened.') }
+    }
+  })
+
+  setPsaSellingLikesListener((snapshot: PsaSellingSnapshot) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('psa:selling-updated', snapshot)
     }
   })
 

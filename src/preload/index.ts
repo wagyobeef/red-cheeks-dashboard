@@ -110,6 +110,14 @@ const api = {
     }
     ipcRenderer.on('psa:selling-progress', handler)
     return () => ipcRenderer.removeListener('psa:selling-progress', handler)
+  },
+  onPsaSellingUpdated: (listener: (snapshot: PsaSellingSnapshot) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      if (typeof payload !== 'object' || payload === null) return
+      listener(payload as PsaSellingSnapshot)
+    }
+    ipcRenderer.on('psa:selling-updated', handler)
+    return () => ipcRenderer.removeListener('psa:selling-updated', handler)
   }
 }
 

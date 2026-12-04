@@ -87,6 +87,12 @@ describe('psa parsers', () => {
   })
 })
 
+describe('psa collectors api naming', () => {
+  it('keeps collectors item ids in card urls', () => {
+    assert.equal(psaCardUrl('281224973'), 'https://app.collectors.com/collection/281224973')
+  })
+})
+
 describe('buildPsaSellingBoard', () => {
   it('sorts listed first then by purchase price and computes margin from projected payout', () => {
     const board = buildPsaSellingBoard(

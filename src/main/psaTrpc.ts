@@ -1,9 +1,16 @@
 import { session } from 'electron'
-import { calendarDay, psaCardUrl, type PsaSoldItem, type PsaVaultItem } from '../shared/psaSelling'
+import {
+  calendarDay,
+  psaCardUrl,
+  vaultedDaysByCertFromCsv,
+  type PsaSoldItem,
+  type PsaVaultItem
+} from '../shared/psaSelling'
 import { UserFacingError, logSafe } from './errors'
 
 const PARTITION = 'persist:psa-vault'
 const TRPC = 'https://app.collectors.com/collection/api/trpc'
+const EXPORT_URL = 'https://app.collectors.com/collection/api/download/export?format=csv'
 const BROWSER_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
@@ -61,7 +68,10 @@ export function parseCollectorsCollectible(raw: unknown): (PsaVaultItem & { ebay
     url: psaCardUrl(id),
     listingPrice: listed ? listingPrice : null,
     likes: null,
-    vaultedDay: calendarDay(record.userDateVaultedFrom as string | number | null | undefined),
+    // List API usually leaves userDateVaultedFrom null; dateAcquired is a weak fallback.
+    vaultedDay:
+      calendarDay(record.userDateVaultedFrom as string | number | null | undefined) ??
+      calendarDay(record.dateAcquired as string | number | null | undefined),
     listed,
     ebayItemId
   }
@@ -148,6 +158,22 @@ function isVaultedStatus(value: unknown): boolean {
   return status === 'VAULTED'
 }
 
+async function fetchVaultedDaysByCert(accessToken: string): Promise<Record<string, number>> {
+  const response = await psaSession().fetch(EXPORT_URL, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'text/csv,*/*',
+      Authorization: `Bearer ${accessToken}`,
+      Referer: 'https://app.collectors.com/collection/vaulted'
+    },
+    signal: AbortSignal.timeout(60_000)
+  })
+  if (!response.ok) throw new Error(`Collectors CSV export failed (${response.status}).`)
+  const text = await response.text()
+  if (!text.includes('Vaulted Date')) throw new Error('Collectors CSV export was missing vaulted dates.')
+  return vaultedDaysByCertFromCsv(text)
+}
+
 export async function fetchPsaCollection(accessToken: string): Promise<{
   vaulted: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }>
   listed: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }>
@@ -155,7 +181,8 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
 }> {
   // Vault status codes from Collectors: 3=VAULTED, 9=VAULTED+listed on marketplace.
   // Only vaulted cards — do not page the full ACTIVE collection.
-  const [vaultRaw, listedRaw, soldRaw] = await Promise.all([
+  // CSV export carries Vaulted Date / Days Vaulted (missing from collection.list).
+  const [vaultRaw, listedRaw, soldRaw, vaultedDaysByCert] = await Promise.all([
     collectionListAll(
       {
         collectibleStatusFilters: ['ACTIVE'],
@@ -193,6 +220,10 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
     ).catch((error) => {
       logSafe(error)
       return [] as unknown[]
+    }),
+    fetchVaultedDaysByCert(accessToken).catch((error) => {
+      logSafe(error)
+      return {} as Record<string, number>
     })
   ])
 
@@ -214,11 +245,17 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
         listed: true,
         listingPrice: item.listingPrice ?? existing.listingPrice,
         ebayItemId: item.ebayItemId ?? existing.ebayItemId,
-        url: item.url || existing.url
+        url: item.url || existing.url,
+        vaultedDay: existing.vaultedDay ?? item.vaultedDay
       })
     } else {
       byId.set(item.id, { ...item, listed: true })
     }
+  }
+
+  for (const item of byId.values()) {
+    const fromCsv = item.certNumber ? vaultedDaysByCert[item.certNumber] : undefined
+    if (typeof fromCsv === 'number') item.vaultedDay = fromCsv
   }
 
   const vaulted = [...byId.values()]

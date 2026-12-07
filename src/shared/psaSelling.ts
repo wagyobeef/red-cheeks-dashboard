@@ -28,6 +28,7 @@ export type PsaVaultedCard = {
   projectedPayout: number | null
   margin: number | null
   likes: number | null
+  vaultedDay: number | null
   daysVaulted: number | null
   listed: boolean
 }
@@ -213,6 +214,30 @@ export function parsePsaCollectionCsv(csvText: string): {
   }
 
   return { vaulted, listed, sold }
+}
+
+/** Cert number → vaulted calendar day from the Collectors CSV export. */
+export function vaultedDaysByCertFromCsv(csvText: string): Record<string, number> {
+  const lines = csvText
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0)
+  if (lines.length < 2) return {}
+
+  const headers = parseCsvLine(lines[0]!).map((header) => header.trim())
+  const certIdx = headers.findIndex((header) => header === 'Cert Number')
+  const vaultedDateIdx = headers.findIndex((header) => header === 'Vaulted Date')
+  if (certIdx < 0 || vaultedDateIdx < 0) return {}
+
+  const out: Record<string, number> = {}
+  for (const line of lines.slice(1)) {
+    const cells = parseCsvLine(line)
+    const cert = (cells[certIdx] ?? '').trim()
+    if (!cert) continue
+    const day = parseCollectorsDate((cells[vaultedDateIdx] ?? '').trim())
+    if (day !== null) out[cert] = day
+  }
+  return out
 }
 
 export function calendarDay(value: string | number | null | undefined): number | null {
@@ -461,6 +486,7 @@ export function buildPsaSellingBoard(
       projectedPayout,
       margin,
       likes: card.likes,
+      vaultedDay: card.vaultedDay,
       daysVaulted: daysBetween(card.vaultedDay, today),
       listed: card.listed
     }

@@ -17,8 +17,10 @@ import {
   clearStoredPsaTokens,
   readPsaLikes,
   readPsaNotes,
+  readPsaVaultedDays,
   readStoredPsaTokens,
   savePsaNote,
+  savePsaVaultedDays,
   saveStoredPsaTokens
 } from './psaStore'
 
@@ -152,13 +154,14 @@ async function ensureSessionCookies(): Promise<{ accessToken: string; refreshTok
 
 function withCachedLikes(items: CacheItem[]): PsaVaultItem[] {
   const likes = readPsaLikes()
+  const vaultedDays = readPsaVaultedDays()
   return items.map((item) => ({
     id: item.id,
     name: item.name,
     url: psaCardUrl(item.id),
     listingPrice: item.listingPrice,
     likes: item.listed ? (likes[item.id]?.likes ?? null) : null,
-    vaultedDay: item.vaultedDay,
+    vaultedDay: item.vaultedDay ?? vaultedDays[item.id] ?? null,
     listed: item.listed
   }))
 }
@@ -193,6 +196,23 @@ async function fetchVaultData(report: Report): Promise<Cache> {
   const collection = await fetchPsaCollection(tokens.accessToken)
   report({ id: 'listed cards', label: 'Loading listed cards' })
   report({ id: 'sold cards', label: 'Loading sold cards' })
+
+  // Keep previously known vaulted days if a refresh misses CSV dates.
+  const previousDays = { ...readPsaVaultedDays() }
+  if (cache) {
+    for (const item of [...cache.vaulted, ...cache.listed]) {
+      if (item.vaultedDay != null) previousDays[item.id] = item.vaultedDay
+    }
+  }
+  for (const item of collection.vaulted) {
+    if (item.vaultedDay == null && previousDays[item.id] != null) item.vaultedDay = previousDays[item.id]!
+  }
+  const nextDays: Record<string, number> = { ...previousDays }
+  for (const item of collection.vaulted) {
+    if (item.vaultedDay != null) nextDays[item.id] = item.vaultedDay
+  }
+  savePsaVaultedDays(nextDays)
+
   syncPsaLikesQueue(collection.listed)
   void startPsaLikesScheduler().catch((error) => logSafe(error))
   return collection

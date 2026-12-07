@@ -1,7 +1,7 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatLastUpdated, formatUsd } from '../../shared/present'
 import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
-import { parsePurchasePrice, psaCardUrl } from '../../shared/psaSelling'
+import { daysBetween, parsePurchasePrice, psaCardUrl } from '../../shared/psaSelling'
 
 type Banner = { text: string; tone: 'info' | 'error' }
 type Busy = 'load' | 'sign-in' | 'sign-out' | null
@@ -291,7 +291,11 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   const likes = el('div', 'bid-money')
   likes.append(el('span', 'bid-figure', item.likes === null ? '—' : formatCount(item.likes)))
   const owned = el('div', 'bid-money')
-  owned.append(el('span', 'bid-figure', days(item.daysVaulted)))
+  const daysVaulted =
+    item.vaultedDay !== null && item.vaultedDay !== undefined
+      ? daysBetween(item.vaultedDay, Math.floor(Date.now() / 86_400_000))
+      : item.daysVaulted
+  owned.append(el('span', 'bid-figure', days(daysVaulted)))
 
   row.append(name, purchase, listing, payout, margin, likes, owned)
   return row

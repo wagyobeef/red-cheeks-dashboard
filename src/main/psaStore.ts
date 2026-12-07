@@ -15,6 +15,7 @@ type Persisted = {
   refreshTokenEncrypted?: string
   notes?: Record<string, { purchasePrice?: unknown }>
   likes?: Record<string, { likes?: unknown; ebayItemId?: unknown; updatedAt?: unknown }>
+  vaultedDays?: Record<string, unknown>
 }
 
 function filePath(): string {
@@ -130,5 +131,26 @@ export function savePsaLike(
     updatedAt: entry.updatedAt ?? Date.now()
   }
   data.likes = likes
+  writePersisted(data)
+}
+
+export function readPsaVaultedDays(): Record<string, number> {
+  const raw = readPersisted().vaultedDays ?? {}
+  const parsed: Record<string, number> = {}
+  for (const [id, value] of Object.entries(raw)) {
+    if (!id || typeof value !== 'number' || !Number.isFinite(value)) continue
+    parsed[id] = Math.floor(value)
+  }
+  return parsed
+}
+
+export function savePsaVaultedDays(days: Record<string, number | null | undefined>): void {
+  const data = readPersisted()
+  const next = { ...readPsaVaultedDays() }
+  for (const [id, value] of Object.entries(days)) {
+    if (!id || value == null || !Number.isFinite(value)) continue
+    next[id] = Math.floor(value)
+  }
+  data.vaultedDays = next
   writePersisted(data)
 }

@@ -10,6 +10,7 @@ import {
   psaCardUrl,
   psaConsignmentFee,
   psaProjectedPayout,
+  vaultedDaysByCertFromCsv,
   type PsaVaultItem
 } from './psaSelling'
 
@@ -84,6 +85,10 @@ describe('psa parsers', () => {
     assert.equal(parsed.sold[0]?.proceeds, 260.99)
     assert.equal(parseCollectorsDate('07/23/2026'), Math.floor(Date.UTC(2026, 6, 23) / 86_400_000))
     assert.equal(psaCardUrl('111'), 'https://app.collectors.com/collection/111')
+    assert.deepEqual(vaultedDaysByCertFromCsv(csv), {
+      '111': Math.floor(Date.UTC(2026, 6, 23) / 86_400_000),
+      '222': Math.floor(Date.UTC(2026, 6, 24) / 86_400_000)
+    })
   })
 })
 

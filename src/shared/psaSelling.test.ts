@@ -136,4 +136,29 @@ describe('buildPsaSellingBoard', () => {
     )
     assert.equal(board.vaulted[0]?.daysVaulted, 10)
   })
+
+  it('sorts listed cards by listing price descending', () => {
+    const board = buildPsaSellingBoard(
+      [],
+      [
+        item({ id: 'l1', name: 'Listed Mid', listed: true, listingPrice: 200 }),
+        item({ id: 'l2', name: 'Listed High', listed: true, listingPrice: 300 }),
+        item({ id: 'l3', name: 'Listed Low', listed: true, listingPrice: 100 })
+      ],
+      [],
+      {},
+      NOW
+    )
+
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    assert.deepEqual(
+      board.vaulted.map((card) => [card.id, card.listingPrice]),
+      [
+        ['l2', 300],
+        ['l1', 200],
+        ['l3', 100]
+      ]
+    )
+  })
 })

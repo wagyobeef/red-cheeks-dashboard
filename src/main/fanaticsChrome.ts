@@ -261,7 +261,7 @@ async function listingSocket(site: SignedInSite, port: number): Promise<string> 
   return page.webSocketDebuggerUrl
 }
 
-function cookieParams(site: SignedInSite, cookie: ChromeCookie): Record<string, unknown> {
+function cookieParams(site: SignedInSite, cookie: ChromeCookie, hostOnly = false): Record<string, unknown> {
   return {
     name: cookie.name,
     value: cookie.value,
@@ -270,36 +270,32 @@ function cookieParams(site: SignedInSite, cookie: ChromeCookie): Record<string, 
     secure: cookie.secure ?? true,
     httpOnly: cookie.httpOnly ?? false,
     sameSite: cookie.sameSite ?? 'Lax',
-    ...(cookie.domain ? { domain: cookie.domain } : {}),
+    ...(!hostOnly && cookie.domain ? { domain: cookie.domain } : {}),
     ...(cookie.expires ? { expires: cookie.expires } : {})
   }
 }
 
-async function browserDebuggerUrl(port: number): Promise<string> {
-  const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2_000) })
-  const body = (await response.json()) as { webSocketDebuggerUrl?: string }
-  if (!body.webSocketDebuggerUrl) throw new Error('Chrome did not accept a connection.')
-  return body.webSocketDebuggerUrl
-}
-
-async function injectCookies(port: number, site: SignedInSite, cookies: ChromeCookie[]): Promise<void> {
-  const socket = await connect(await browserDebuggerUrl(port))
-  try {
-    // Dedicated profiles only — wipe stale/conflicting cookies so host-only tokens win.
-    await command(socket, 'Storage.clearCookies')
-    await command(socket, 'Storage.setCookies', { cookies: cookies.map((cookie) => cookieParams(site, cookie)) })
-    const jar = await command(socket, 'Storage.getCookies')
-    const names = new Set(
-      ((jar.cookies as { name?: string; value?: string }[] | undefined) ?? [])
-        .filter((cookie) => cookie.value)
-        .map((cookie) => cookie.name)
-    )
-    for (const cookie of cookies) {
-      if (!names.has(cookie.name)) throw new Error('Chrome did not keep the saved session.')
+async function writeCookie(socket: WebSocket, site: SignedInSite, cookie: ChromeCookie): Promise<void> {
+  for (const domain of [cookie.domain, site.domain, undefined]) {
+    try {
+      await command(socket, 'Network.deleteCookies', {
+        name: cookie.name,
+        url: site.host,
+        ...(domain ? { domain } : {}),
+        path: cookie.path ?? '/'
+      })
+    } catch (error) {
+      logSafe(error)
     }
-  } finally {
-    socket.close()
   }
+
+  // Prefer Network.setCookie — Storage.* cookie APIs fail on some Chrome profiles
+  // ("Browser context management is not supported").
+  for (const params of [cookieParams(site, cookie), cookieParams(site, cookie, true)]) {
+    const set = await command(socket, 'Network.setCookie', params)
+    if (set.success !== false) return
+  }
+  throw new Error('Chrome did not keep the saved session.')
 }
 
 function activateProfileChrome(site: SignedInSite): void {
@@ -326,10 +322,11 @@ function activateProfileChrome(site: SignedInSite): void {
 }
 
 async function showListing(site: SignedInSite, port: number, url: string, cookies: ChromeCookie[]): Promise<void> {
-  await injectCookies(port, site, cookies)
   const socket = await connect(await listingSocket(site, port))
   try {
+    await command(socket, 'Network.enable')
     await command(socket, 'Page.enable')
+    for (const cookie of cookies) await writeCookie(socket, site, cookie)
     await command(socket, 'Page.navigate', { url })
     await command(socket, 'Page.bringToFront')
     try {

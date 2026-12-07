@@ -468,6 +468,15 @@ export function buildPsaSellingBoard(
 
   rows.sort((a, b) => {
     if (a.listed !== b.listed) return a.listed ? -1 : 1
+    if (a.listed && b.listed) {
+      const aListing = a.listingPrice
+      const bListing = b.listingPrice
+      if (aListing === null && bListing === null) return a.name.localeCompare(b.name)
+      if (aListing === null) return 1
+      if (bListing === null) return -1
+      if (aListing !== bListing) return bListing - aListing
+      return a.name.localeCompare(b.name)
+    }
     const aPrice = a.purchasePrice
     const bPrice = b.purchasePrice
     if (aPrice === null && bPrice === null) return a.name.localeCompare(b.name)

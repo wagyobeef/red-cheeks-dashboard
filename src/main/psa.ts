@@ -162,7 +162,9 @@ function withCachedLikes(items: CacheItem[]): PsaVaultItem[] {
     listingPrice: item.listingPrice,
     likes: item.listed ? (likes[item.id]?.likes ?? null) : null,
     vaultedDay: item.vaultedDay ?? vaultedDays[item.id] ?? null,
-    listed: item.listed
+    listed: item.listed,
+    ebayItemId: item.ebayItemId ?? likes[item.id]?.ebayItemId ?? null,
+    certNumber: item.certNumber || null
   }))
 }
 

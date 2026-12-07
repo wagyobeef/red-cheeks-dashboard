@@ -28,7 +28,8 @@ In this section, we display important summary data:
 
 Cards that are stored in the PSA vault. For each card, we want to display the following information:
 
-- Item name
+- Item name (link to eBay listing next to it)
+- Cert (certification ID of the slab)
 - Purchase price (as input so it can be self-reported)
 - Listing price (if listed in selling tab)
 - Projected payout (payout formula can be found on PSA Vault site)

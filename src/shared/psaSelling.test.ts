@@ -25,6 +25,8 @@ function item(overrides: Partial<PsaVaultItem> = {}): PsaVaultItem {
     likes: null,
     vaultedDay: Math.floor(Date.parse('2026-11-22T00:00:00Z') / 86_400_000),
     listed: false,
+    ebayItemId: null,
+    certNumber: null,
     ...overrides
   }
 }
@@ -111,7 +113,8 @@ describe('buildPsaSellingBoard', () => {
           name: 'Listed Card',
           listed: true,
           listingPrice: 200,
-          likes: 7
+          likes: 7,
+          certNumber: '12345678'
         })
       ],
       [
@@ -132,11 +135,19 @@ describe('buildPsaSellingBoard', () => {
     assert.equal(board.reportedCost, 200)
     assert.equal(board.pendingSalesTotal, 90)
     assert.deepEqual(
-      board.vaulted.map((card) => [card.id, card.listed, card.purchasePrice, card.projectedPayout, card.margin, card.likes]),
+      board.vaulted.map((card) => [
+        card.id,
+        card.listed,
+        card.certNumber,
+        card.purchasePrice,
+        card.projectedPayout,
+        card.margin,
+        card.likes
+      ]),
       [
-        ['l1', true, 100, 174, 74, 7],
-        ['u1', false, 80, null, null, null],
-        ['u2', false, 20, null, null, null]
+        ['l1', true, '12345678', 100, 174, 74, 7],
+        ['u1', false, null, 80, null, null, null],
+        ['u2', false, null, 20, null, null, null]
       ]
     )
     assert.equal(board.vaulted[0]?.daysVaulted, 10)

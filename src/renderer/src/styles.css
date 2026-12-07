@@ -381,7 +381,7 @@ button:disabled {
 }
 
 .card.wide {
-  max-width: 1080px;
+  max-width: 1180px;
 }
 
 .auction-name {
@@ -496,13 +496,42 @@ button:disabled {
 }
 
 .bid-section.sell-psa-vaulted {
-  grid-template-columns: minmax(220px, 1.7fr) 100px 100px 120px 96px 72px 110px;
-  min-width: 980px;
+  grid-template-columns: minmax(220px, 1.7fr) 84px 100px 100px 120px 96px 72px 110px;
+  min-width: 1040px;
 }
 
 .bid-section.sell-psa-vaulted .bid-figure {
   font-size: 12px;
   font-weight: 500;
+}
+
+.bid-section.sell-psa-vaulted .bid-cert {
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.bid-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bid-item .bid-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.bid-item .ebay-link {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.bid-item .ebay-link:hover {
+  color: var(--accent);
 }
 
 .bid-section.alt-bids,

@@ -1,7 +1,7 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatLastUpdated, formatUsd } from '../../shared/present'
 import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
-import { daysBetween, parsePurchasePrice, psaCardUrl } from '../../shared/psaSelling'
+import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl } from '../../shared/psaSelling'
 
 type Banner = { text: string; tone: 'info' | 'error' }
 type Busy = 'load' | 'sign-in' | 'sign-out' | null
@@ -53,6 +53,24 @@ function refreshIcon(): SVGSVGElement {
     shape.setAttribute('d', path)
     svg.append(shape)
   }
+  return svg
+}
+
+function shoppingBagIcon(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const bag = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  bag.setAttribute(
+    'd',
+    'M6 8h12l1 12H5L6 8zm3 0V6a3 3 0 0 1 6 0v2'
+  )
+  bag.setAttribute('fill', 'none')
+  bag.setAttribute('stroke', 'currentColor')
+  bag.setAttribute('stroke-width', '1.8')
+  bag.setAttribute('stroke-linecap', 'round')
+  bag.setAttribute('stroke-linejoin', 'round')
+  svg.append(bag)
   return svg
 }
 
@@ -241,7 +259,7 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
   const list = el('div', 'bid-list')
   const block = el('section', 'bid-section sell-psa-vaulted')
   const head = el('div', 'bid-row bid-head')
-  for (const label of ['Item', 'Purchase', 'Listing', 'Projected payout', 'Margin', 'Likes', 'Days vaulted']) {
+  for (const label of ['Item', 'Cert', 'Purchase', 'Listing', 'Projected payout', 'Margin', 'Likes', 'Days vaulted']) {
     head.append(el('span', undefined, label))
   }
   block.append(head)
@@ -253,6 +271,7 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
 
 function vaultedRow(item: PsaVaultedCard): HTMLElement {
   const row = el('div', 'bid-row')
+  const itemCell = el('div', 'bid-item')
   const name = el('button', 'bid-name')
   name.type = 'button'
   if (item.listed) name.append(el('span', 'bid-status is-winning', 'Listed'))
@@ -264,9 +283,25 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
     event.stopPropagation()
     void openListing(psaCardUrl(item.id))
   })
+  itemCell.append(name)
+  if (item.listed && item.ebayItemId) {
+    const ebay = el('button', 'icon-button ebay-link')
+    ebay.type = 'button'
+    ebay.setAttribute('aria-label', 'Open eBay listing')
+    ebay.title = 'Open eBay listing'
+    ebay.append(shoppingBagIcon())
+    ebay.addEventListener('click', (event) => {
+      event.stopPropagation()
+      void openEbayListing(psaEbayUrl(item.ebayItemId!))
+    })
+    itemCell.append(ebay)
+  }
   row.addEventListener('click', () => {
     void openListing(psaCardUrl(item.id))
   })
+
+  const cert = el('div', 'bid-money')
+  cert.append(el('span', 'bid-figure bid-cert', item.certNumber ?? '—'))
 
   const purchase = el('label', 'bid-market')
   const input = el('input')
@@ -297,13 +332,22 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
       : item.daysVaulted
   owned.append(el('span', 'bid-figure', days(daysVaulted)))
 
-  row.append(name, purchase, listing, payout, margin, likes, owned)
+  row.append(itemCell, cert, purchase, listing, payout, margin, likes, owned)
   return row
 }
 
 async function openListing(url: string): Promise<void> {
   if (!window.redCheeks) return
   const result = await window.redCheeks.openPsaListing(url)
+  if (!result.ok) {
+    banner = { text: result.message, tone: 'error' }
+    requestRender()
+  }
+}
+
+async function openEbayListing(url: string): Promise<void> {
+  if (!window.redCheeks) return
+  const result = await window.redCheeks.openPsaEbayListing(url)
   if (!result.ok) {
     banner = { text: result.message, tone: 'error' }
     requestRender()

@@ -10,6 +10,8 @@ export type PsaVaultItem = {
   likes: number | null
   vaultedDay: number | null
   listed: boolean
+  ebayItemId?: string | null
+  certNumber?: string | null
 }
 
 export type PsaSoldItem = {
@@ -31,6 +33,8 @@ export type PsaVaultedCard = {
   vaultedDay: number | null
   daysVaulted: number | null
   listed: boolean
+  ebayItemId: string | null
+  certNumber: string | null
 }
 
 export type PsaSellingSnapshot =
@@ -67,6 +71,23 @@ export function psaProjectedPayout(listingPrice: number | null): number | null {
 
 export function psaCardUrl(id: string): string {
   return `https://app.collectors.com/collection/${encodeURIComponent(id)}`
+}
+
+export function psaEbayUrl(ebayItemId: string): string {
+  return `https://www.ebay.com/itm/${encodeURIComponent(ebayItemId)}`
+}
+
+export function isPsaEbayUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'www.ebay.com' || url.hostname === 'ebay.com') &&
+      url.pathname.startsWith('/itm/')
+    )
+  } catch {
+    return false
+  }
 }
 
 export function isPsaCardUrl(value: string): boolean {
@@ -196,7 +217,9 @@ export function parsePsaCollectionCsv(csvText: string): {
         listingPrice: isListed ? listingPrice : null,
         likes: null,
         vaultedDay: parseCollectorsDate(at(vaultedDateIdx)),
-        listed: isListed
+        listed: isListed,
+        ebayItemId: null,
+        certNumber: cert || null
       }
       vaulted.push(row)
       if (isListed) listed.push({ ...row, listed: true })
@@ -447,7 +470,14 @@ export function buildPsaSellingBoard(
 ): PsaSellingSnapshot {
   const today = Math.floor(now / 86_400_000)
   const byId = new Map<string, PsaVaultItem>()
-  for (const item of vaulted) byId.set(item.id, { ...item, listed: false })
+  for (const item of vaulted) {
+    byId.set(item.id, {
+      ...item,
+      listed: false,
+      ebayItemId: item.ebayItemId ?? null,
+      certNumber: item.certNumber ?? null
+    })
+  }
   for (const item of listed) {
     const existing = byId.get(item.id)
     if (existing) {
@@ -457,10 +487,17 @@ export function buildPsaSellingBoard(
         listingPrice: item.listingPrice ?? existing.listingPrice,
         likes: item.likes ?? existing.likes,
         vaultedDay: existing.vaultedDay ?? item.vaultedDay,
-        url: item.url || existing.url
+        url: item.url || existing.url,
+        ebayItemId: item.ebayItemId ?? existing.ebayItemId ?? null,
+        certNumber: existing.certNumber ?? item.certNumber ?? null
       })
     } else {
-      byId.set(item.id, { ...item, listed: true })
+      byId.set(item.id, {
+        ...item,
+        listed: true,
+        ebayItemId: item.ebayItemId ?? null,
+        certNumber: item.certNumber ?? null
+      })
     }
   }
 
@@ -488,7 +525,9 @@ export function buildPsaSellingBoard(
       likes: card.likes,
       vaultedDay: card.vaultedDay,
       daysVaulted: daysBetween(card.vaultedDay, today),
-      listed: card.listed
+      listed: card.listed,
+      ebayItemId: card.listed ? card.ebayItemId ?? null : null,
+      certNumber: card.certNumber?.trim() ? card.certNumber.trim() : null
     }
   })
 

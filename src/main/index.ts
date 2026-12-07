@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, type WebContents } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homeOverviewForSheet, type YearSelection } from '../shared/aggregate'
@@ -15,7 +15,7 @@ import {
   signOutOfPsa,
   updatePsaItem
 } from './psa'
-import type { PsaSellingSnapshot } from '../shared/psaSelling'
+import { isPsaEbayUrl, type PsaSellingSnapshot } from '../shared/psaSelling'
 import {
   altBoard,
   hasStoredAltSession,
@@ -308,6 +308,17 @@ function registerIpc(): void {
       return { ok: true as const }
     } catch (error) {
       return { ok: false as const, message: userMessage(error, 'That PSA Vault card could not be opened.') }
+    }
+  })
+
+  ipcMain.handle('psa:open-ebay', async (_event, url: unknown) => {
+    try {
+      const target = typeof url === 'string' ? url.trim() : ''
+      if (!isPsaEbayUrl(target)) throw new UserFacingError('That eBay listing could not be opened.')
+      await shell.openExternal(target)
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'That eBay listing could not be opened.') }
     }
   })
 

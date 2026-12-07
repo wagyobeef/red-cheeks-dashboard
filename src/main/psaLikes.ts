@@ -273,8 +273,13 @@ export function syncPsaLikesQueue(listed: Array<{ id: string; ebayItemId: string
   const likes = readPsaLikes()
   for (const item of queue) {
     const existing = likes[item.id]
-    if (!existing || existing.ebayItemId !== item.ebayItemId) {
-      savePsaLike(item.id, { likes: existing?.likes ?? null, ebayItemId: item.ebayItemId, updatedAt: existing?.updatedAt ?? 0 })
+    if (!existing) {
+      savePsaLike(item.id, { likes: null, ebayItemId: item.ebayItemId, updatedAt: 0 })
+      continue
+    }
+    if (existing.ebayItemId !== item.ebayItemId) {
+      // New eBay listing for the same vault card — start likes over.
+      savePsaLike(item.id, { likes: null, ebayItemId: item.ebayItemId, updatedAt: 0 })
     }
   }
   // Drop stale ids from persistence only when rebuilding board would ignore them; keep cache.

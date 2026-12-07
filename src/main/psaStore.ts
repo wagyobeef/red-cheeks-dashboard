@@ -124,10 +124,13 @@ export function savePsaLike(
     previous && typeof previous === 'object' && typeof previous.ebayItemId === 'string' && previous.ebayItemId.trim()
       ? previous.ebayItemId.trim()
       : null
-  // Never wipe a known count with null — failed eBay scrapes should not empty the table.
+  const nextEbay = entry.ebayItemId ?? previousEbay
+  const relisted = Boolean(nextEbay && previousEbay && nextEbay !== previousEbay)
+  // Keep the last known count across failed scrapes, but reset when the eBay item id changes
+  // (listing taken down and relisted).
   likes[id] = {
-    likes: entry.likes ?? previousLikes,
-    ebayItemId: entry.ebayItemId ?? previousEbay,
+    likes: relisted ? entry.likes : entry.likes ?? previousLikes,
+    ebayItemId: nextEbay,
     updatedAt: entry.updatedAt ?? Date.now()
   }
   data.likes = likes

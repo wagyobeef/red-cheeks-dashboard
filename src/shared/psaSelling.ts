@@ -12,6 +12,7 @@ export type PsaVaultItem = {
   listed: boolean
   ebayItemId?: string | null
   certNumber?: string | null
+  likesUpdatedAt?: number | null
 }
 
 export type PsaSoldItem = {
@@ -35,6 +36,7 @@ export type PsaVaultedCard = {
   listed: boolean
   ebayItemId: string | null
   certNumber: string | null
+  likesUpdatedAt: number | null
 }
 
 export type PsaSellingSnapshot =
@@ -489,14 +491,16 @@ export function buildPsaSellingBoard(
         vaultedDay: existing.vaultedDay ?? item.vaultedDay,
         url: item.url || existing.url,
         ebayItemId: item.ebayItemId ?? existing.ebayItemId ?? null,
-        certNumber: existing.certNumber ?? item.certNumber ?? null
+        certNumber: existing.certNumber ?? item.certNumber ?? null,
+        likesUpdatedAt: item.likesUpdatedAt ?? existing.likesUpdatedAt ?? null
       })
     } else {
       byId.set(item.id, {
         ...item,
         listed: true,
         ebayItemId: item.ebayItemId ?? null,
-        certNumber: item.certNumber ?? null
+        certNumber: item.certNumber ?? null,
+        likesUpdatedAt: item.likesUpdatedAt ?? null
       })
     }
   }
@@ -527,7 +531,8 @@ export function buildPsaSellingBoard(
       daysVaulted: daysBetween(card.vaultedDay, today),
       listed: card.listed,
       ebayItemId: card.listed ? card.ebayItemId ?? null : null,
-      certNumber: card.certNumber?.trim() ? card.certNumber.trim() : null
+      certNumber: card.certNumber?.trim() ? card.certNumber.trim() : null,
+      likesUpdatedAt: card.listed && card.likesUpdatedAt && card.likesUpdatedAt > 0 ? card.likesUpdatedAt : null
     }
   })
 

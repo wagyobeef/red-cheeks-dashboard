@@ -244,7 +244,8 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
         ...existing,
         listed: true,
         listingPrice: item.listingPrice ?? existing.listingPrice,
-        ebayItemId: item.ebayItemId ?? existing.ebayItemId,
+        // Listed payload is source of truth for the live eBay id (do not keep a prior listing's id).
+        ebayItemId: item.ebayItemId,
         url: item.url || existing.url,
         vaultedDay: existing.vaultedDay ?? item.vaultedDay
       })

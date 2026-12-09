@@ -381,7 +381,7 @@ button:disabled {
 }
 
 .card.wide {
-  max-width: 1180px;
+  max-width: 1280px;
 }
 
 .auction-name {
@@ -496,8 +496,8 @@ button:disabled {
 }
 
 .bid-section.sell-psa-vaulted {
-  grid-template-columns: minmax(220px, 1.7fr) 84px 100px 100px 120px 96px 72px 110px;
-  min-width: 1040px;
+  grid-template-columns: minmax(220px, 1.7fr) 84px 100px 100px 120px 96px 52px 64px 128px 40px;
+  min-width: 1140px;
 }
 
 .bid-section.sell-psa-vaulted .bid-figure {
@@ -508,6 +508,56 @@ button:disabled {
 .bid-section.sell-psa-vaulted .bid-cert {
   font-variant-numeric: tabular-nums;
   word-break: break-all;
+}
+
+.bid-section.sell-psa-vaulted .bid-updated {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bid-section.sell-psa-vaulted .bid-head {
+  white-space: normal;
+  align-items: end;
+}
+
+.bid-section.sell-psa-vaulted .bid-head > span {
+  display: block;
+  line-height: 1.2;
+  white-space: pre-line;
+}
+
+.bid-section.sell-psa-vaulted .bid-row:not(.bid-head) {
+  cursor: default;
+}
+
+.bid-section.sell-psa-vaulted .bid-name {
+  cursor: pointer;
+}
+
+.bid-section.sell-psa-vaulted .bid-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.bid-section.sell-psa-vaulted .likes-refresh {
+  width: 28px;
+  height: 28px;
+}
+
+.bid-section.sell-psa-vaulted .likes-refresh svg {
+  width: 15px;
+  height: 15px;
+}
+
+.bid-section.sell-psa-vaulted .likes-refresh.is-spinning svg {
+  animation: likes-refresh-spin 0.8s linear infinite;
+}
+
+@keyframes likes-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .bid-item {

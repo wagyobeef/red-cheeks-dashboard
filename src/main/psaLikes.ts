@@ -155,6 +155,12 @@ function command(socket: WebSocket, method: string, params: Record<string, unkno
   return result
 }
 
+function remoteValue(evaluated: Record<string, unknown>): unknown {
+  const remote = evaluated.result
+  if (!remote || typeof remote !== 'object') return undefined
+  return (remote as { value?: unknown }).value
+}
+
 async function scrapeEbayWatchers(ebayItemId: string): Promise<number | null> {
   const port = await ensureHeadlessChrome()
   if (port === null) return null
@@ -168,37 +174,67 @@ async function scrapeEbayWatchers(ebayItemId: string): Promise<number | null> {
   const socket = await connect(page.webSocketDebuggerUrl)
   try {
     await command(socket, 'Page.enable')
+    const loadWait = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => resolve(), 6_000)
+      const onMessage = (event: MessageEvent): void => {
+        try {
+          const message = JSON.parse(String(event.data)) as { method?: string }
+          if (message.method !== 'Page.loadEventFired') return
+          clearTimeout(timer)
+          socket.removeEventListener('message', onMessage)
+          resolve()
+        } catch {
+          // ignore non-JSON frames
+        }
+      }
+      socket.addEventListener('message', onMessage)
+    })
     await command(socket, 'Page.navigate', { url: `https://www.ebay.com/itm/${encodeURIComponent(ebayItemId)}` })
+    await loadWait
     const started = Date.now()
     let likes: number | null = null
-    while (Date.now() - started < 12_000) {
-      await delay(800)
+    let listingReady = false
+    while (Date.now() - started < 14_000) {
+      await delay(700)
+      // Return a plain number: >=0 watchers, -1 = item page loaded with no watcher text, null = not ready.
       const evaluated = await command(socket, 'Runtime.evaluate', {
         expression: `(() => {
           const text = document.body ? document.body.innerText : ''
           const html = document.documentElement ? document.documentElement.outerHTML : ''
+          const ready =
+            /ebay\\.com\\/itm\\//i.test(String(location.href)) &&
+            (Boolean(document.querySelector('#itemTitle, .x-item-title, [data-testid="x-item-title"], h1')) ||
+              /Item specifics|About this item|Add to Watchlist|Add to watch list|Buy It Now|Place bid|Quantity:/i.test(text))
           const patterns = [
             /(\\d+)\\s*watchers?/i,
             /(\\d+)\\s*have this in (?:their )?watchlist/i,
+            /(\\d+)\\s*people are watching/i,
             /watching\\s*\\((\\d+)\\)/i,
             /"watchCount"\\s*:\\s*(\\d+)/i,
             /"watchingCount"\\s*:\\s*(\\d+)/i,
-            /"numWatchers"\\s*:\\s*(\\d+)/i
+            /"numWatchers"\\s*:\\s*(\\d+)/i,
+            /"watchers"\\s*:\\s*(\\d+)/i
           ]
           for (const pattern of patterns) {
             const match = text.match(pattern) || html.match(pattern)
             if (match) return Number(match[1])
           }
-          return null
+          return ready ? -1 : null
         })()`,
         returnByValue: true
       })
-      const value = (evaluated.result as { value?: unknown } | undefined)?.value
+      const value = remoteValue(evaluated)
+      if (value === -1) {
+        listingReady = true
+        continue
+      }
       if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
         likes = Math.round(value)
         break
       }
     }
+    // Fresh listings often omit watcher text entirely — treat a loaded item page as 0.
+    if (likes === null && listingReady) return 0
     return likes
   } finally {
     try {
@@ -225,30 +261,52 @@ function pickOldest(targets: ListedTarget[]): ListedTarget | null {
   return ranked[0] ?? null
 }
 
-async function refreshOne(): Promise<boolean> {
-  const target = pickOldest(queue)
-  if (!target?.ebayItemId) return false
-  const previous = readPsaLikes()[target.id]
+async function scrapeAndSave(
+  target: ListedTarget,
+  options: { preserveOnMiss?: boolean; nullAsZero?: boolean } = {}
+): Promise<boolean> {
+  const preserveOnMiss = options.preserveOnMiss !== false
+  const nullAsZero = options.nullAsZero === true
   try {
-    const likes = await scrapeEbayWatchers(target.ebayItemId)
-    // Keep the last known count when the scrape misses — persistence should accumulate.
+    let likes = await scrapeEbayWatchers(target.ebayItemId)
+    // Manual refresh should always land on a number — treat an unreadable page as 0.
+    if (likes === null && nullAsZero) likes = 0
     savePsaLike(target.id, {
-      likes: likes ?? previous?.likes ?? null,
+      likes,
       ebayItemId: target.ebayItemId,
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      // Auto scrapes keep the last count when eBay is temporarily unreadable.
+      // Manual refresh and ebayItemId changes must not resurrect a prior listing's likes.
+      preserveOnNull: preserveOnMiss && likes === null
     })
     onUpdated?.()
     return likes !== null
   } catch (error) {
     logSafe(error)
     savePsaLike(target.id, {
-      likes: previous?.likes ?? null,
+      likes: nullAsZero ? 0 : null,
       ebayItemId: target.ebayItemId,
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      preserveOnNull: preserveOnMiss && !nullAsZero
     })
     onUpdated?.()
-    return false
+    return nullAsZero
   }
+}
+
+async function refreshOne(): Promise<boolean> {
+  const target = pickOldest(queue)
+  if (!target?.ebayItemId) return false
+  return scrapeAndSave(target)
+}
+
+async function acquireLock(): Promise<void> {
+  const deadline = Date.now() + 60_000
+  while (running) {
+    if (Date.now() > deadline) throw new Error('Likes refresh is already busy.')
+    await delay(100)
+  }
+  running = true
 }
 
 async function tick(): Promise<void> {
@@ -256,6 +314,18 @@ async function tick(): Promise<void> {
   running = true
   try {
     await refreshOne()
+  } finally {
+    running = false
+  }
+}
+
+/** Manually scrape likes for one listed vault card. */
+export async function refreshPsaLike(id: string): Promise<void> {
+  const target = queue.find((item) => item.id === id)
+  if (!target?.ebayItemId) throw new Error('That listing is not available for a likes refresh.')
+  await acquireLock()
+  try {
+    await scrapeAndSave(target, { preserveOnMiss: false, nullAsZero: true })
   } finally {
     running = false
   }

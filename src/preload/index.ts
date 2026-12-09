@@ -92,6 +92,7 @@ const api = {
     ipcRenderer.invoke('psa:update', input),
   openPsaListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open', url),
   openPsaEbayListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open-ebay', url),
+  refreshPsaLikes: (input: { id: string }): Promise<ActionResult> => ipcRenderer.invoke('psa:refresh-likes', input),
   onPsaProgress: (listener: (step: LoadStep) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
       if (typeof payload !== 'object' || payload === null) return

@@ -40,6 +40,20 @@ export function formatLastUpdated(at: number, now = Date.now()): string {
   return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
+/** e.g. 11/2/26 11:53PM */
+export function formatLikesCheckedAt(at: number): string {
+  const date = new Date(at)
+  const month = date.getMonth() + 1
+  const day = date.getDate()
+  const year = String(date.getFullYear()).slice(-2)
+  let hours = date.getHours()
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  const suffix = hours >= 12 ? 'PM' : 'AM'
+  hours = hours % 12
+  if (hours === 0) hours = 12
+  return `${month}/${day}/${year} ${hours}:${minutes}${suffix}`
+}
+
 function readyMetrics(totals: YearlyTotals): PresentedMetric[] {
   return [
     { label: 'Purchase volume', value: formatUsd(totals.bought) },

@@ -110,7 +110,13 @@ export function readPsaLikes(): Record<string, PsaLikeCacheEntry> {
 
 export function savePsaLike(
   id: string,
-  entry: { likes: number | null; ebayItemId: string | null; updatedAt?: number }
+  entry: {
+    likes: number | null
+    ebayItemId: string | null
+    updatedAt?: number
+    /** When true and likes is null, keep the previous count (failed scrape). Never across ebayItemId changes. */
+    preserveOnNull?: boolean
+  }
 ): void {
   if (!id) return
   const data = readPersisted()
@@ -126,10 +132,10 @@ export function savePsaLike(
       : null
   const nextEbay = entry.ebayItemId ?? previousEbay
   const relisted = Boolean(nextEbay && previousEbay && nextEbay !== previousEbay)
-  // Keep the last known count across failed scrapes, but reset when the eBay item id changes
-  // (listing taken down and relisted).
+  const preserve = Boolean(entry.preserveOnNull) && !relisted && previousEbay === nextEbay
+  // Trust explicit counts. Only keep the prior value when a scrape misses on the same listing.
   likes[id] = {
-    likes: relisted ? entry.likes : entry.likes ?? previousLikes,
+    likes: entry.likes !== null ? entry.likes : preserve ? previousLikes : null,
     ebayItemId: nextEbay,
     updatedAt: entry.updatedAt ?? Date.now()
   }

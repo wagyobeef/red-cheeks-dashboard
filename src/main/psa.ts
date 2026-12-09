@@ -155,17 +155,22 @@ async function ensureSessionCookies(): Promise<{ accessToken: string; refreshTok
 function withCachedLikes(items: CacheItem[]): PsaVaultItem[] {
   const likes = readPsaLikes()
   const vaultedDays = readPsaVaultedDays()
-  return items.map((item) => ({
-    id: item.id,
-    name: item.name,
-    url: psaCardUrl(item.id),
-    listingPrice: item.listingPrice,
-    likes: item.listed ? (likes[item.id]?.likes ?? null) : null,
-    vaultedDay: item.vaultedDay ?? vaultedDays[item.id] ?? null,
-    listed: item.listed,
-    ebayItemId: item.ebayItemId ?? likes[item.id]?.ebayItemId ?? null,
-    certNumber: item.certNumber || null
-  }))
+  return items.map((item) => {
+    const cached = likes[item.id]
+    return {
+      id: item.id,
+      name: item.name,
+      url: psaCardUrl(item.id),
+      listingPrice: item.listingPrice,
+      likes: item.listed ? (cached?.likes ?? null) : null,
+      vaultedDay: item.vaultedDay ?? vaultedDays[item.id] ?? null,
+      listed: item.listed,
+      // Never fall back to a cached eBay id — a relist must not keep scraping the old listing.
+      ebayItemId: item.listed ? (item.ebayItemId ?? null) : null,
+      certNumber: item.certNumber || null,
+      likesUpdatedAt: item.listed && cached?.updatedAt && cached.updatedAt > 0 ? cached.updatedAt : null
+    }
+  })
 }
 
 function latestLikesUpdatedAt(): number | null {

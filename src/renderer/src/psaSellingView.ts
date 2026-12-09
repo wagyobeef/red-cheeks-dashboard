@@ -1,5 +1,5 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
-import { formatCount, formatLastUpdated, formatUsd } from '../../shared/present'
+import { formatCount, formatLastUpdated, formatLikesCheckedAt, formatUsd } from '../../shared/present'
 import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
 import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl } from '../../shared/psaSelling'
 
@@ -14,6 +14,7 @@ let banner: Banner | null = null
 let steps: LoadStep[] = []
 let progressToken = 0
 let statusClock: ReturnType<typeof setInterval> | null = null
+const refreshingLikes = new Set<string>()
 
 export function bindPsaSelling(render: () => void): void {
   requestRender = render
@@ -259,7 +260,18 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
   const list = el('div', 'bid-list')
   const block = el('section', 'bid-section sell-psa-vaulted')
   const head = el('div', 'bid-row bid-head')
-  for (const label of ['Item', 'Cert', 'Purchase', 'Listing', 'Projected payout', 'Margin', 'Likes', 'Days vaulted']) {
+  for (const label of [
+    'Item',
+    'Cert',
+    'Purchase',
+    'Listing',
+    'Projected\npayout',
+    'Margin',
+    'Likes',
+    'Days\nvaulted',
+    'Last\nUpdated',
+    ''
+  ]) {
     head.append(el('span', undefined, label))
   }
   block.append(head)
@@ -279,8 +291,7 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   title.addEventListener('mouseenter', () => showTitleTip(title, item.name))
   title.addEventListener('mouseleave', hideTitleTip)
   name.append(title)
-  name.addEventListener('click', (event) => {
-    event.stopPropagation()
+  name.addEventListener('click', () => {
     void openListing(psaCardUrl(item.id))
   })
   itemCell.append(name)
@@ -290,15 +301,11 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
     ebay.setAttribute('aria-label', 'Open eBay listing')
     ebay.title = 'Open eBay listing'
     ebay.append(shoppingBagIcon())
-    ebay.addEventListener('click', (event) => {
-      event.stopPropagation()
+    ebay.addEventListener('click', () => {
       void openEbayListing(psaEbayUrl(item.ebayItemId!))
     })
     itemCell.append(ebay)
   }
-  row.addEventListener('click', () => {
-    void openListing(psaCardUrl(item.id))
-  })
 
   const cert = el('div', 'bid-money')
   cert.append(el('span', 'bid-figure bid-cert', item.certNumber ?? '—'))
@@ -310,8 +317,6 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   input.placeholder = 'Cost'
   input.value = item.purchasePrice === null ? '' : String(item.purchasePrice)
   input.autocomplete = 'off'
-  input.addEventListener('click', (event) => event.stopPropagation())
-  input.addEventListener('keydown', (event) => event.stopPropagation())
   input.addEventListener('change', () => {
     void savePurchase(item.id, input.value)
   })
@@ -331,9 +336,45 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
       ? daysBetween(item.vaultedDay, Math.floor(Date.now() / 86_400_000))
       : item.daysVaulted
   owned.append(el('span', 'bid-figure', days(daysVaulted)))
+  const updated = el('div', 'bid-money')
+  updated.append(
+    el(
+      'span',
+      'bid-figure bid-updated',
+      item.likesUpdatedAt ? formatLikesCheckedAt(item.likesUpdatedAt) : '—'
+    )
+  )
 
-  row.append(itemCell, cert, purchase, listing, payout, margin, likes, owned)
+  const actions = el('div', 'bid-row-actions')
+  if (item.listed && item.ebayItemId) {
+    const refresh = el('button', 'icon-button likes-refresh')
+    refresh.type = 'button'
+    refresh.setAttribute('aria-label', 'Refresh likes')
+    refresh.title = 'Refresh likes'
+    const isRefreshing = refreshingLikes.has(item.id)
+    refresh.disabled = isRefreshing
+    if (isRefreshing) refresh.classList.add('is-spinning')
+    refresh.append(refreshIcon())
+    refresh.addEventListener('click', () => {
+      void refreshRowLikes(item.id)
+    })
+    actions.append(refresh)
+  }
+
+  row.append(itemCell, cert, purchase, listing, payout, margin, likes, owned, updated, actions)
   return row
+}
+
+async function refreshRowLikes(id: string): Promise<void> {
+  if (!window.redCheeks || refreshingLikes.has(id)) return
+  refreshingLikes.add(id)
+  requestRender()
+  const result = await window.redCheeks.refreshPsaLikes({ id })
+  refreshingLikes.delete(id)
+  if (!result.ok) {
+    banner = { text: result.message, tone: 'error' }
+  }
+  requestRender()
 }
 
 async function openListing(url: string): Promise<void> {

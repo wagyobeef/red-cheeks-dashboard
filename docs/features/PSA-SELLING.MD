@@ -36,7 +36,8 @@ Cards that are stored in the PSA vault. For each card, we want to display the fo
 - Margin: difference between listing price and projected payout (if purchase price inputted)
 - Likes: Number of likes on the eBay listing
 - Days vaulted
+- Last Updated: the time at which the number of likes was last updated
 
 Listed cards should be at the top of the Vaulted cards section. The section should first be sorted by listed/non-listed and then by purchase price.
 
-Clicking on a row in the Vaulted cards section should bring the user to the card's page on the PSA Vault site.
+Clicking on a title in the Vaulted cards section should bring the user to the card's page on the PSA Vault site.

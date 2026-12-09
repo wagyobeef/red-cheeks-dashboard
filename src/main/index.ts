@@ -15,6 +15,7 @@ import {
   signOutOfPsa,
   updatePsaItem
 } from './psa'
+import { refreshPsaLike } from './psaLikes'
 import { isPsaEbayUrl, type PsaSellingSnapshot } from '../shared/psaSelling'
 import {
   altBoard,
@@ -319,6 +320,20 @@ function registerIpc(): void {
       return { ok: true as const }
     } catch (error) {
       return { ok: false as const, message: userMessage(error, 'That eBay listing could not be opened.') }
+    }
+  })
+
+  ipcMain.handle('psa:refresh-likes', async (_event, input: unknown) => {
+    try {
+      const id =
+        typeof input === 'object' && input !== null && typeof (input as { id?: unknown }).id === 'string'
+          ? (input as { id: string }).id.trim()
+          : ''
+      if (!id) throw new UserFacingError('That card could not be refreshed.')
+      await refreshPsaLike(id)
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'Likes could not be refreshed.') }
     }
   })
 

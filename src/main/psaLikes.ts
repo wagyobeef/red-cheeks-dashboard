@@ -3,11 +3,13 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { parseEbayWatchCount } from '../shared/ebayWatchCount'
 import { logSafe } from './errors'
 import { readPsaLikes, savePsaLike } from './psaStore'
 
 const FAST_INTERVAL_MS = 15_000
 const SLOW_INTERVAL_MS = 30_000
+const BLOCKED_INTERVAL_MS = 5 * 60_000
 const BURST = 5
 
 type ListedTarget = { id: string; ebayItemId: string }
@@ -18,13 +20,16 @@ let scheduled = false
 let running = false
 let onUpdated: (() => void) | null = null
 let chromePort: number | null = null
+let lastScrapeBlocked = false
+let blockedUntil = 0
 
 function profileDir(): string {
-  return path.join(app.getPath('userData'), 'psa-ebay-chrome')
+  // v2: off-screen headed profile (headless profile was burned by eBay bot checks).
+  return path.join(app.getPath('userData'), 'psa-ebay-chrome-v2')
 }
 
 function portFile(): string {
-  return path.join(app.getPath('userData'), 'psa-ebay-chrome.port')
+  return path.join(app.getPath('userData'), 'psa-ebay-chrome-v2.port')
 }
 
 function chromeBinary(): string | null {
@@ -52,32 +57,49 @@ function freePort(): Promise<number> {
   })
 }
 
-async function isDebuggableChrome(port: number): Promise<boolean> {
+async function chromeVersion(port: number): Promise<{ ok: boolean; headless: boolean; browserWs?: string }> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(400) })
-    if (!response.ok) return false
-    const body = (await response.json()) as { Browser?: unknown }
-    return typeof body.Browser === 'string' && body.Browser.startsWith('Chrome/')
+    if (!response.ok) return { ok: false, headless: false }
+    const body = (await response.json()) as { Browser?: unknown; webSocketDebuggerUrl?: unknown; 'User-Agent'?: unknown }
+    const browser = typeof body.Browser === 'string' ? body.Browser : ''
+    if (!browser.startsWith('Chrome/')) return { ok: false, headless: false }
+    const ua = typeof body['User-Agent'] === 'string' ? body['User-Agent'] : ''
+    return {
+      ok: true,
+      headless: /HeadlessChrome/i.test(ua) || /HeadlessChrome/i.test(browser),
+      browserWs: typeof body.webSocketDebuggerUrl === 'string' ? body.webSocketDebuggerUrl : undefined
+    }
   } catch {
-    return false
+    return { ok: false, headless: false }
   }
 }
 
-async function ensureHeadlessChrome(): Promise<number | null> {
-  if (chromePort !== null && (await isDebuggableChrome(chromePort))) return chromePort
+async function stopEbayChrome(port: number | null): Promise<void> {
+  if (port === null) return
   try {
-    const saved = Number(fs.readFileSync(portFile(), 'utf8').trim())
-    if (Number.isInteger(saved) && (await isDebuggableChrome(saved))) {
-      chromePort = saved
-      return saved
+    const info = await chromeVersion(port)
+    if (info.browserWs) {
+      const socket = await connect(info.browserWs)
+      try {
+        await command(socket, 'Browser.close', {}, 3_000)
+      } catch (error) {
+        logSafe(error)
+      }
+      socket.close()
     }
-  } catch {
-    // no saved port
+  } catch (error) {
+    logSafe(error)
   }
+  await delay(400)
+}
+
+async function launchEbayChrome(): Promise<number | null> {
   const binary = chromeBinary()
   if (!binary) return null
   const port = await freePort()
   fs.mkdirSync(profileDir(), { recursive: true })
+  // Off-screen headed Chrome — eBay serves "SORRY" shells to HeadlessChrome.
   const child = spawn(
     binary,
     [
@@ -85,19 +107,22 @@ async function ensureHeadlessChrome(): Promise<number | null> {
       '--remote-debugging-address=127.0.0.1',
       `--remote-debugging-port=${port}`,
       '--remote-allow-origins=*',
-      '--headless=new',
+      '--disable-blink-features=AutomationControlled',
       '--disable-gpu',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-sync',
+      '--window-size=1280,900',
+      '--window-position=-2400,-2400',
       'about:blank'
     ],
     { detached: true, stdio: 'ignore' }
   )
   child.unref()
-  const deadline = Date.now() + 8_000
+  const deadline = Date.now() + 10_000
   while (Date.now() < deadline) {
-    if (await isDebuggableChrome(port)) {
+    const info = await chromeVersion(port)
+    if (info.ok && !info.headless) {
       chromePort = port
       fs.writeFileSync(portFile(), String(port), { encoding: 'utf8', mode: 0o600 })
       return port
@@ -105,6 +130,42 @@ async function ensureHeadlessChrome(): Promise<number | null> {
     await delay(200)
   }
   return null
+}
+
+async function ensureHeadlessChrome(): Promise<number | null> {
+  const adopt = async (port: number): Promise<number | null> => {
+    const info = await chromeVersion(port)
+    if (!info.ok) return null
+    // Recycle legacy headless instances that eBay blocks.
+    if (info.headless) {
+      await stopEbayChrome(port)
+      try {
+        fs.unlinkSync(portFile())
+      } catch {
+        // ignore
+      }
+      chromePort = null
+      return launchEbayChrome()
+    }
+    chromePort = port
+    return port
+  }
+
+  if (chromePort !== null) {
+    const kept = await adopt(chromePort)
+    if (kept !== null) return kept
+    chromePort = null
+  }
+  try {
+    const saved = Number(fs.readFileSync(portFile(), 'utf8').trim())
+    if (Number.isInteger(saved)) {
+      const kept = await adopt(saved)
+      if (kept !== null) return kept
+    }
+  } catch {
+    // no saved port
+  }
+  return launchEbayChrome()
 }
 
 type CdpMessage = { id?: number; result?: Record<string, unknown>; error?: { message?: string } }
@@ -162,6 +223,7 @@ function remoteValue(evaluated: Record<string, unknown>): unknown {
 }
 
 async function scrapeEbayWatchers(ebayItemId: string): Promise<number | null> {
+  lastScrapeBlocked = false
   const port = await ensureHeadlessChrome()
   if (port === null) return null
   const created = await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', {
@@ -174,6 +236,16 @@ async function scrapeEbayWatchers(ebayItemId: string): Promise<number | null> {
   const socket = await connect(page.webSocketDebuggerUrl)
   try {
     await command(socket, 'Page.enable')
+    await command(socket, 'Network.enable')
+    await command(socket, 'Network.setUserAgentOverride', {
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      acceptLanguage: 'en-US,en',
+      platform: 'MacIntel'
+    })
+    await command(socket, 'Page.addScriptToEvaluateOnNewDocument', {
+      source: 'Object.defineProperty(navigator, "webdriver", { get: () => undefined });'
+    })
     const loadWait = new Promise<void>((resolve) => {
       const timer = setTimeout(() => resolve(), 6_000)
       const onMessage = (event: MessageEvent): void => {
@@ -194,44 +266,66 @@ async function scrapeEbayWatchers(ebayItemId: string): Promise<number | null> {
     const started = Date.now()
     let likes: number | null = null
     let listingReady = false
+    let blocked = false
+    // Build with string concat — embedding parseEbayWatchCount.toString() inside a
+    // template literal breaks when the function body contains ` or ${}.
+    const parseExpression =
+      '(() => {\n' +
+      '  const parse = ' +
+      parseEbayWatchCount.toString() +
+      ';\n' +
+      '  const text = document.body ? document.body.innerText : "";\n' +
+      '  const html = document.documentElement ? document.documentElement.outerHTML : "";\n' +
+      '  const title = document.title || "";\n' +
+      '  const href = String(location.href);\n' +
+      '  if (/error page|pardon our interruption|checking your browser before you access ebay/i.test(title + "\\n" + text) || /something went wrong on our end/i.test(text)) {\n' +
+      '    return { blocked: true, likes: null, ready: false };\n' +
+      '  }\n' +
+      '  const parts = [];\n' +
+      '  const countRe = /"watchCount"\\s*:\\s*\\d+/gi;\n' +
+      '  let match;\n' +
+      '  while ((match = countRe.exec(html))) {\n' +
+      '    parts.push(html.slice(Math.max(0, match.index - 400), Math.min(html.length, match.index + match[0].length + 120)));\n' +
+      '    if (parts.length >= 40) break;\n' +
+      '  }\n' +
+      '  const parsed = parse(' +
+      JSON.stringify(ebayItemId) +
+      ', text, parts.join("\\n"), title, href);\n' +
+      '  return { blocked: false, likes: parsed.likes, ready: parsed.ready };\n' +
+      '})()'
     while (Date.now() - started < 14_000) {
       await delay(700)
-      // Return a plain number: >=0 watchers, -1 = item page loaded with no watcher text, null = not ready.
       const evaluated = await command(socket, 'Runtime.evaluate', {
-        expression: `(() => {
-          const text = document.body ? document.body.innerText : ''
-          const html = document.documentElement ? document.documentElement.outerHTML : ''
-          const ready =
-            /ebay\\.com\\/itm\\//i.test(String(location.href)) &&
-            (Boolean(document.querySelector('#itemTitle, .x-item-title, [data-testid="x-item-title"], h1')) ||
-              /Item specifics|About this item|Add to Watchlist|Add to watch list|Buy It Now|Place bid|Quantity:/i.test(text))
-          const patterns = [
-            /(\\d+)\\s*watchers?/i,
-            /(\\d+)\\s*have this in (?:their )?watchlist/i,
-            /(\\d+)\\s*people are watching/i,
-            /watching\\s*\\((\\d+)\\)/i,
-            /"watchCount"\\s*:\\s*(\\d+)/i,
-            /"watchingCount"\\s*:\\s*(\\d+)/i,
-            /"numWatchers"\\s*:\\s*(\\d+)/i,
-            /"watchers"\\s*:\\s*(\\d+)/i
-          ]
-          for (const pattern of patterns) {
-            const match = text.match(pattern) || html.match(pattern)
-            if (match) return Number(match[1])
-          }
-          return ready ? -1 : null
-        })()`,
+        expression: parseExpression,
         returnByValue: true
       })
-      const value = remoteValue(evaluated)
-      if (value === -1) {
-        listingReady = true
-        continue
-      }
-      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
-        likes = Math.round(value)
+      const snapshot = remoteValue(evaluated) as
+        | { blocked?: unknown; likes?: unknown; ready?: unknown }
+        | undefined
+      if (!snapshot || typeof snapshot !== 'object') continue
+      if (snapshot.blocked === true) {
+        blocked = true
         break
       }
+      if (snapshot.ready === true) listingReady = true
+      if (typeof snapshot.likes === 'number' && Number.isFinite(snapshot.likes) && snapshot.likes >= 0) {
+        likes = Math.round(snapshot.likes)
+        break
+      }
+    }
+    if (blocked) {
+      lastScrapeBlocked = true
+      blockedUntil = Date.now() + BLOCKED_INTERVAL_MS
+      // Next ensure will relaunch off-screen headed Chrome if this session is burned.
+      const blockedPort = chromePort
+      chromePort = null
+      void stopEbayChrome(blockedPort).catch((error) => logSafe(error))
+      try {
+        fs.unlinkSync(portFile())
+      } catch {
+        // ignore
+      }
+      return null
     }
     // Fresh listings often omit watcher text entirely — treat a loaded item page as 0.
     if (likes === null && listingReady) return 0
@@ -269,6 +363,10 @@ async function scrapeAndSave(
   const nullAsZero = options.nullAsZero === true
   try {
     let likes = await scrapeEbayWatchers(target.ebayItemId)
+    if (lastScrapeBlocked) {
+      if (nullAsZero) throw new Error('eBay blocked the likes refresh. Try again in a few minutes.')
+      return false
+    }
     // Manual refresh should always land on a number — treat an unreadable page as 0.
     if (likes === null && nullAsZero) likes = 0
     savePsaLike(target.id, {
@@ -283,14 +381,15 @@ async function scrapeAndSave(
     return likes !== null
   } catch (error) {
     logSafe(error)
+    if (nullAsZero) throw error
     savePsaLike(target.id, {
-      likes: nullAsZero ? 0 : null,
+      likes: null,
       ebayItemId: target.ebayItemId,
       updatedAt: Date.now(),
-      preserveOnNull: preserveOnMiss && !nullAsZero
+      preserveOnNull: preserveOnMiss
     })
     onUpdated?.()
-    return nullAsZero
+    return false
   }
 }
 
@@ -363,6 +462,7 @@ function hasMissingLikes(): boolean {
 }
 
 function intervalMs(): number {
+  if (Date.now() < blockedUntil) return Math.max(5_000, blockedUntil - Date.now())
   return hasMissingLikes() ? FAST_INTERVAL_MS : SLOW_INTERVAL_MS
 }
 

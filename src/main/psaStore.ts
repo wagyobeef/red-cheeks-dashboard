@@ -10,11 +10,15 @@ export type PsaLikeCacheEntry = {
   updatedAt: number
 }
 
+/** Bump when likes scrape semantics change and cached counts should be re-fetched. */
+export const PSA_LIKES_PARSER_VERSION = 2
+
 type Persisted = {
   accessTokenEncrypted?: string
   refreshTokenEncrypted?: string
   notes?: Record<string, { purchasePrice?: unknown }>
   likes?: Record<string, { likes?: unknown; ebayItemId?: unknown; updatedAt?: unknown }>
+  likesParserVersion?: number
   vaultedDays?: Record<string, unknown>
 }
 
@@ -96,7 +100,24 @@ export function clearStoredPsaTokens(): void {
 }
 
 export function readPsaLikes(): Record<string, PsaLikeCacheEntry> {
-  const likes = readPersisted().likes ?? {}
+  const data = readPersisted()
+  // v2: stop trusting unscoped watchCount matches (related-item "23" false positives).
+  if ((data.likesParserVersion ?? 0) < PSA_LIKES_PARSER_VERSION) {
+    const likes = { ...(data.likes ?? {}) }
+    for (const [id, entry] of Object.entries(likes)) {
+      if (!id || typeof entry !== 'object' || entry === null) continue
+      likes[id] = {
+        ...entry,
+        likes: null,
+        updatedAt: 0
+      }
+    }
+    data.likes = likes
+    data.likesParserVersion = PSA_LIKES_PARSER_VERSION
+    writePersisted(data)
+  }
+
+  const likes = data.likes ?? {}
   const parsed: Record<string, PsaLikeCacheEntry> = {}
   for (const [id, entry] of Object.entries(likes)) {
     if (!id || typeof entry !== 'object' || entry === null) continue

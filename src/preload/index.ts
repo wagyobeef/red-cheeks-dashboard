@@ -97,6 +97,21 @@ const api = {
   openPsaListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open', url),
   openPsaEbayListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open-ebay', url),
   refreshPsaLikes: (input: { id: string }): Promise<ActionResult> => ipcRenderer.invoke('psa:refresh-likes', input),
+  getEbayConnection: (): Promise<{
+    clientId: string
+    hasClientSecret: boolean
+    ruName: string
+    signedIn: boolean
+    callbackUrl: string
+  }> => ipcRenderer.invoke('ebay:connection'),
+  saveEbayConnection: (input: {
+    clientId: string
+    clientSecret: string
+    ruName: string
+  }): Promise<ActionResult> => ipcRenderer.invoke('ebay:save', input),
+  signInToEbay: (): Promise<ActionResult> => ipcRenderer.invoke('ebay:sign-in'),
+  signOutOfEbay: (): Promise<ActionResult> => ipcRenderer.invoke('ebay:sign-out'),
+  clearEbayConnection: (): Promise<ActionResult> => ipcRenderer.invoke('ebay:clear'),
   onPsaProgress: (listener: (step: LoadStep) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
       if (typeof payload !== 'object' || payload === null) return

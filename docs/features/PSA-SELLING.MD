@@ -24,6 +24,8 @@ In this section, we display important summary data:
 - Number of Cards: number of cards in PSA vault
 - Total Pending Sales: sum of the proceeds of cards "Processing Payout" in the sold tab
 
+We also have a place to sign into the eBay API. Any sensitive API information should be stored **privately** and **securely**.
+
 ### Vaulted cards
 
 Cards that are stored in the PSA vault. For each card, we want to display the following information:
@@ -41,3 +43,5 @@ Cards that are stored in the PSA vault. For each card, we want to display the fo
 Listed cards should be at the top of the Vaulted cards section. The section should first be sorted by listed/non-listed and then by purchase price.
 
 Clicking on a title in the Vaulted cards section should bring the user to the card's page on the PSA Vault site.
+
+The number of likes for each listing should be found using the eBay API. The item ID for the API can be inferred from the URL to the ebay listing. An item's number of likes should only be updated if it hasn't been updated in the past six hours. Every 10 seconds, the section tries to update the listing that has the oldest update time. If there's an error in the update, we move it to a queue to be retried. We don't want to change the update time for an error because then the update time will be too recent to be retried. However, we also don't want to block other listings from being updated because one is erroring out.

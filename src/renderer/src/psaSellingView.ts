@@ -4,11 +4,19 @@ import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling
 import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl } from '../../shared/psaSelling'
 
 type Banner = { text: string; tone: 'info' | 'error' }
-type Busy = 'load' | 'sign-in' | 'sign-out' | null
+type Busy = 'load' | 'sign-in' | 'sign-out' | 'ebay' | null
+type EbayConnection = {
+  clientId: string
+  hasClientSecret: boolean
+  ruName: string
+  signedIn: boolean
+  callbackUrl: string
+}
 
 let requestRender = (): void => {}
 let titleTip: HTMLElement | null = null
 let snapshot: PsaSellingSnapshot | null = null
+let ebayConnection: EbayConnection | null = null
 let busy: Busy = null
 let banner: Banner | null = null
 let steps: LoadStep[] = []
@@ -210,6 +218,7 @@ function overviewCard(): HTMLElement {
 
   if (!snapshot || snapshot.status === 'empty') {
     card.append(el('p', 'lede', snapshot?.status === 'empty' ? snapshot.message : 'No cards in your PSA vault.'))
+    card.append(ebayApiCard())
     card.append(signOutButton())
     return card
   }
@@ -229,12 +238,139 @@ function overviewCard(): HTMLElement {
   card.append(
     el('p', 'note', 'Reported cost sums self-entered purchase prices. Pending sales uses Processing Payout proceeds.')
   )
+  card.append(ebayApiCard())
   if (snapshot.vaulted.length === 0) {
     card.append(el('p', 'lede', 'Nothing is vaulted right now.'))
   }
   card.append(signOutButton())
   if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
   return card
+}
+
+function ebayApiCard(): HTMLElement {
+  const block = el('div', 'ebay-api')
+  block.append(el('h3', undefined, 'eBay API'))
+  block.append(
+    el(
+      'p',
+      'note',
+      'Likes use eBay Browse API watchCount. Credentials are encrypted on this Mac. If watchCount is missing from API responses, request Browse Watch Count access via App Growth Check.'
+    )
+  )
+
+  const clientId = el('input')
+  clientId.id = 'ebay-client-id'
+  clientId.type = 'text'
+  clientId.autocomplete = 'off'
+  clientId.value = ebayConnection?.clientId ?? ''
+  clientId.placeholder = 'App ID (Client ID)'
+
+  const clientSecret = el('input')
+  clientSecret.id = 'ebay-client-secret'
+  clientSecret.type = 'password'
+  clientSecret.autocomplete = 'off'
+  clientSecret.placeholder = ebayConnection?.hasClientSecret ? 'Cert ID saved — enter to replace' : 'Cert ID (Client Secret)'
+
+  const ruName = el('input')
+  ruName.id = 'ebay-ru-name'
+  ruName.type = 'text'
+  ruName.autocomplete = 'off'
+  ruName.value = ebayConnection?.ruName ?? ''
+  ruName.placeholder = 'RuName'
+
+  for (const [labelText, input] of [
+    ['App ID', clientId],
+    ['Cert ID', clientSecret],
+    ['RuName', ruName]
+  ] as const) {
+    const label = el('label', 'ebay-field')
+    label.append(labelText, input)
+    block.append(label)
+  }
+
+  if (ebayConnection?.callbackUrl) {
+    block.append(el('p', 'note', `Auth Accepted URL: ${ebayConnection.callbackUrl}`))
+  }
+
+  const actions = el('div', 'ebay-actions')
+  const save = el('button', 'secondary', 'Save credentials')
+  save.type = 'button'
+  save.disabled = busy !== null
+  save.addEventListener('click', () => {
+    void saveEbaySettings(clientId.value, clientSecret.value, ruName.value)
+  })
+  actions.append(save)
+
+  if (ebayConnection?.signedIn) {
+    const signOutEbay = el('button', 'secondary', 'Sign out of eBay API')
+    signOutEbay.type = 'button'
+    signOutEbay.disabled = busy !== null
+    signOutEbay.addEventListener('click', () => {
+      void signOutEbayApi()
+    })
+    actions.append(signOutEbay)
+    block.append(el('p', 'note', 'Signed in — likes refresh every 10s for listings older than 6 hours.'))
+  } else {
+    const signInEbay = el('button', 'primary', 'Sign in to eBay API')
+    signInEbay.type = 'button'
+    signInEbay.disabled = busy !== null
+    signInEbay.addEventListener('click', () => {
+      void signInEbayApi()
+    })
+    actions.append(signInEbay)
+  }
+  block.append(actions)
+  return block
+}
+
+async function refreshEbayConnection(): Promise<void> {
+  if (!window.redCheeks?.getEbayConnection) {
+    ebayConnection = null
+    return
+  }
+  ebayConnection = await window.redCheeks.getEbayConnection()
+}
+
+async function saveEbaySettings(clientId: string, clientSecret: string, ruName: string): Promise<void> {
+  if (!window.redCheeks) return
+  busy = 'ebay'
+  banner = null
+  requestRender()
+  const result = await window.redCheeks.saveEbayConnection({ clientId, clientSecret, ruName })
+  await refreshEbayConnection()
+  busy = null
+  banner = result.ok
+    ? { text: 'eBay API credentials saved.', tone: 'info' }
+    : { text: result.message, tone: 'error' }
+  requestRender()
+}
+
+async function signInEbayApi(): Promise<void> {
+  if (!window.redCheeks) return
+  busy = 'ebay'
+  banner = null
+  requestRender()
+  const result = await window.redCheeks.signInToEbay()
+  await refreshEbayConnection()
+  busy = null
+  banner = result.ok
+    ? { text: 'Signed in to the eBay API.', tone: 'info' }
+    : { text: result.message, tone: 'error' }
+  requestRender()
+}
+
+async function signOutEbayApi(): Promise<void> {
+  if (!window.redCheeks) return
+  busy = 'ebay'
+  banner = null
+  requestRender()
+  const result = await window.redCheeks.signOutOfEbay()
+  await refreshEbayConnection()
+  busy = null
+  banner = result.ok
+    ? { text: 'Signed out of the eBay API.', tone: 'info' }
+    : { text: result.message, tone: 'error' }
+  requestRender()
 }
 
 function signOutButton(): HTMLButtonElement {
@@ -452,7 +588,7 @@ export async function loadPsaSelling(refresh: boolean): Promise<void> {
   steps = [{ id: 'load', label: 'Loading your vault' }]
   requestRender()
   const stop = watchProgress(token, 'selling')
-  const result = await window.redCheeks.getPsaSelling({ refresh })
+  const [result] = await Promise.all([window.redCheeks.getPsaSelling({ refresh }), refreshEbayConnection()])
   stop()
   if (token !== progressToken) return
   snapshot = result

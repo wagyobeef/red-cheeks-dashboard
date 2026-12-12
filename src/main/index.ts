@@ -15,6 +15,8 @@ import {
   signOutOfPsa,
   updatePsaItem
 } from './psa'
+import { EBAY_OAUTH_CALLBACK, signInToEbay, signOutOfEbay } from './ebayAuth'
+import { clearEbayConnection, getEbayConnectionState, saveEbayConnection } from './ebayStore'
 import { refreshPsaLike } from './psaLikes'
 import { isPsaEbayUrl, type PsaSellingSnapshot } from '../shared/psaSelling'
 import {
@@ -335,6 +337,52 @@ function registerIpc(): void {
       return { ok: true as const }
     } catch (error) {
       return { ok: false as const, message: userMessage(error, 'Likes could not be refreshed.') }
+    }
+  })
+
+  ipcMain.handle('ebay:connection', () => ({
+    ...getEbayConnectionState(),
+    callbackUrl: EBAY_OAUTH_CALLBACK
+  }))
+
+  ipcMain.handle('ebay:save', (_event, input: unknown) => {
+    try {
+      const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+      saveEbayConnection({
+        clientId: typeof record.clientId === 'string' ? record.clientId : '',
+        clientSecret: typeof record.clientSecret === 'string' ? record.clientSecret : '',
+        ruName: typeof record.ruName === 'string' ? record.ruName : ''
+      })
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'eBay API settings could not be saved.') }
+    }
+  })
+
+  ipcMain.handle('ebay:sign-in', async () => {
+    try {
+      await signInToEbay()
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'eBay sign-in failed.') }
+    }
+  })
+
+  ipcMain.handle('ebay:sign-out', () => {
+    try {
+      signOutOfEbay()
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'eBay sign-out failed.') }
+    }
+  })
+
+  ipcMain.handle('ebay:clear', () => {
+    try {
+      clearEbayConnection()
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'eBay settings could not be cleared.') }
     }
   })
 

@@ -10,6 +10,7 @@ import {
 } from '../shared/fanaticsSelling'
 import { fanaticsQuery, hasStoredFanaticsSession, whenFanaticsSessionCleared } from './fanatics'
 import { logSafe, UserFacingError } from './errors'
+import { recordInventoryFromFanatics } from './inventoryRecord'
 
 const PAGE_SIZE = 100
 const MAX_COLLECTION_PAGES = 40
@@ -206,5 +207,7 @@ export async function sellingBoard(refresh: boolean, report: Report = quiet): Pr
   if (!hasStoredFanaticsSession()) return { status: 'signed-out' }
   if (refresh || !cache) cache = await fetchSelling(report)
   report({ id: 'prepare', label: 'Preparing your vault' })
-  return buildSellingBoard(cache.cards, cache.sales, Date.now(), cache.fanCash)
+  const snapshot = buildSellingBoard(cache.cards, cache.sales, Date.now(), cache.fanCash)
+  recordInventoryFromFanatics(snapshot)
+  return snapshot
 }

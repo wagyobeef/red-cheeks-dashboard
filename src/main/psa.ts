@@ -11,6 +11,7 @@ import {
 } from '../shared/psaSelling'
 import { closeSignedInChrome, openSignedInChrome, type ChromeCookie, type SignedInSite } from './fanaticsChrome'
 import { UserFacingError, logSafe } from './errors'
+import { recordInventoryFromPsa } from './inventoryRecord'
 import { setPsaLikesListener, startPsaLikesScheduler, stopPsaLikesScheduler, syncPsaLikesQueue } from './psaLikes'
 import { fetchPsaCollection } from './psaTrpc'
 import {
@@ -238,7 +239,9 @@ export async function psaSellingBoard(refresh: boolean, report: Report = quiet):
     void startPsaLikesScheduler().catch((error) => logSafe(error))
   }
   report({ id: 'prepare', label: 'Preparing your vault' })
-  return boardFrom(cache)
+  const snapshot = boardFrom(cache)
+  recordInventoryFromPsa(snapshot)
+  return snapshot
 }
 
 export async function updatePsaItem(input: { id: string; purchasePrice: number | null }): Promise<PsaSellingSnapshot> {
@@ -246,7 +249,9 @@ export async function updatePsaItem(input: { id: string; purchasePrice: number |
   savePsaNote(input.id, { purchasePrice: input.purchasePrice })
   if (!hasStoredPsaSession()) return { status: 'signed-out' }
   if (!cache) cache = await fetchVaultData(quiet)
-  return boardFrom(cache)
+  const snapshot = boardFrom(cache)
+  recordInventoryFromPsa(snapshot)
+  return snapshot
 }
 
 export function parsePsaUpdate(input: unknown): { id: string; purchasePrice: number | null } {

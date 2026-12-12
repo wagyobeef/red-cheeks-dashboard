@@ -24,12 +24,11 @@ let lastScrapeBlocked = false
 let blockedUntil = 0
 
 function profileDir(): string {
-  // v2: off-screen headed profile (headless profile was burned by eBay bot checks).
-  return path.join(app.getPath('userData'), 'psa-ebay-chrome-v2')
+  return path.join(app.getPath('userData'), 'psa-ebay-chrome')
 }
 
 function portFile(): string {
-  return path.join(app.getPath('userData'), 'psa-ebay-chrome-v2.port')
+  return path.join(app.getPath('userData'), 'psa-ebay-chrome.port')
 }
 
 function chromeBinary(): string | null {
@@ -99,7 +98,7 @@ async function launchEbayChrome(): Promise<number | null> {
   if (!binary) return null
   const port = await freePort()
   fs.mkdirSync(profileDir(), { recursive: true })
-  // Off-screen headed Chrome — eBay serves "SORRY" shells to HeadlessChrome.
+  // True headless — must not open a visible Chrome window on the user's Mac.
   const child = spawn(
     binary,
     [
@@ -107,13 +106,13 @@ async function launchEbayChrome(): Promise<number | null> {
       '--remote-debugging-address=127.0.0.1',
       `--remote-debugging-port=${port}`,
       '--remote-allow-origins=*',
+      '--headless=new',
       '--disable-blink-features=AutomationControlled',
       '--disable-gpu',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-sync',
       '--window-size=1280,900',
-      '--window-position=-2400,-2400',
       'about:blank'
     ],
     { detached: true, stdio: 'ignore' }
@@ -122,7 +121,7 @@ async function launchEbayChrome(): Promise<number | null> {
   const deadline = Date.now() + 10_000
   while (Date.now() < deadline) {
     const info = await chromeVersion(port)
-    if (info.ok && !info.headless) {
+    if (info.ok) {
       chromePort = port
       fs.writeFileSync(portFile(), String(port), { encoding: 'utf8', mode: 0o600 })
       return port
@@ -136,8 +135,8 @@ async function ensureHeadlessChrome(): Promise<number | null> {
   const adopt = async (port: number): Promise<number | null> => {
     const info = await chromeVersion(port)
     if (!info.ok) return null
-    // Recycle legacy headless instances that eBay blocks.
-    if (info.headless) {
+    // Recycle any leftover headed/off-screen instances from the prior workaround.
+    if (!info.headless) {
       await stopEbayChrome(port)
       try {
         fs.unlinkSync(portFile())
@@ -316,7 +315,7 @@ async function scrapeEbayWatchers(ebayItemId: string): Promise<number | null> {
     if (blocked) {
       lastScrapeBlocked = true
       blockedUntil = Date.now() + BLOCKED_INTERVAL_MS
-      // Next ensure will relaunch off-screen headed Chrome if this session is burned.
+      // Next ensure will relaunch a fresh headless Chrome session.
       const blockedPort = chromePort
       chromePort = null
       void stopEbayChrome(blockedPort).catch((error) => logSafe(error))

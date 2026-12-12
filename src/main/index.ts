@@ -42,6 +42,7 @@ import {
   updateFanaticsItem
 } from './fanatics'
 import { getAccessToken, readWorkbook, signIn } from './google'
+import { getInventoryOverview, parsePhysicalUpdate, updatePhysicalInventory } from './inventory'
 import { clearRefreshToken, getConnectionState, getSecrets, saveConnection } from './store'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -375,6 +376,39 @@ function registerIpc(): void {
       )
     } catch (error) {
       return { status: 'error' as const, message: userMessage(error, 'The spreadsheet could not be read.') }
+    }
+  })
+
+  ipcMain.handle('inventory:get', async () => {
+    try {
+      return await getInventoryOverview()
+    } catch (error) {
+      logSafe(error)
+      return {
+        total: null,
+        psaVault: null,
+        fanaticsVault: null,
+        fanaticsCash: null,
+        altVault: null,
+        physical: null,
+        updatedAt: {
+          psaVault: 0,
+          fanaticsVault: 0,
+          fanaticsCash: 0,
+          altVault: 0,
+          physical: 0
+        }
+      }
+    }
+  })
+
+  ipcMain.handle('inventory:physical', (_event, input: unknown) => {
+    try {
+      const { value } = parsePhysicalUpdate(input)
+      return updatePhysicalInventory(value)
+    } catch (error) {
+      logSafe(error)
+      throw error
     }
   })
 }

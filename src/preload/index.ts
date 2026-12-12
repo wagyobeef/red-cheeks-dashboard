@@ -5,6 +5,7 @@ import type { AltPlacement, AltSnapshot } from '../shared/alt'
 import type { BidPlacement, FanaticsSnapshot, LoadStep } from '../shared/fanatics'
 import type { AltSellingSnapshot } from '../shared/altSelling'
 import type { SellingSnapshot } from '../shared/fanaticsSelling'
+import type { InventoryOverview } from '../shared/inventory'
 import type { PsaSellingSnapshot } from '../shared/psaSelling'
 
 export type ActionResult = { ok: true } | { ok: false; message: string }
@@ -20,6 +21,9 @@ const api = {
     monthlyYear: number | null
     refresh: boolean
   }): Promise<HomeOverview | { status: 'error'; message: string }> => ipcRenderer.invoke('overview:get', input),
+  getInventoryOverview: (): Promise<InventoryOverview> => ipcRenderer.invoke('inventory:get'),
+  updatePhysicalInventory: (input: { value: number | null }): Promise<InventoryOverview> =>
+    ipcRenderer.invoke('inventory:physical', input),
   getFanaticsSession: (): Promise<{ signedIn: boolean }> => ipcRenderer.invoke('fanatics:session'),
   getFanaticsBoard: (input: { refresh: boolean; reshuffleWatching: boolean }): Promise<FanaticsSnapshot> =>
     ipcRenderer.invoke('fanatics:board', input),

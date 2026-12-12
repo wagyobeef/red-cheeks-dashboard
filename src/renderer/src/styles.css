@@ -444,6 +444,32 @@ button:disabled {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.inventory-physical {
+  display: block;
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.inventory-physical:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.inventory-physical:disabled {
+  opacity: 0.6;
+}
+
 .fanatics-sign-out {
   margin-top: 18px;
 }

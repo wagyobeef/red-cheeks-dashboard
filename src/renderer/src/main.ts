@@ -1,5 +1,7 @@
 import { PLATFORM_OPTIONS, type MonthlyOverview, type PlatformOption } from '../../shared/aggregate'
 import type { ConnectionState } from '../../shared/connection'
+import type { InventoryOverview } from '../../shared/inventory'
+import { parseInventoryAmount } from '../../shared/inventory'
 import { MONTH_LABELS } from '../../shared/month'
 import { formatUsd, presentYearlyOverview, type PresentedOverview } from '../../shared/present'
 import { altPanel, bindAlt, loadAlt } from './altView'
@@ -37,12 +39,14 @@ let banner: { text: string; tone: 'info' | 'error' } | null = null
 let busy: Busy = null
 let overview: PresentedOverview | null = null
 let monthly: MonthlyOverview | null = null
+let inventory: InventoryOverview | null = null
 let sheetYears: number[] = []
 let selectedYear: number | 'all' | null = null
 let monthlyYear: number | null = null
 let selectedMetric: MonthlyMetric = 'profit'
 let selectedPlatform: PlatformOption = 'All'
 let overviewRequest = 0
+let inventoryRequest = 0
 
 const MONTHLY_METRICS: { id: MonthlyMetric; label: string }[] = [
   { id: 'profit', label: 'Profit' },
@@ -194,7 +198,10 @@ function navButton(label: string, id: Tab): HTMLButtonElement {
     else if (id === 'selling') void loadSelling(false)
     else if (id === 'alt-selling') void loadAltSelling(false)
     else if (id === 'psa-selling') void loadPsaSelling(false)
-    else render()
+    else {
+      render()
+      if (id === 'home' && mode === 'overview') void loadInventory()
+    }
   })
   return node
 }
@@ -275,8 +282,60 @@ function yearSwitcher(): HTMLElement {
 
 function overviewStack(): HTMLElement {
   const stack = el('div', 'stack')
-  stack.append(yearlyCard(), monthlyCard())
+  stack.append(yearlyCard(), inventoryCard(), monthlyCard())
   return stack
+}
+
+function moneyOrDash(value: number | null): string {
+  return value === null ? '—' : formatUsd(value)
+}
+
+function inventoryCard(): HTMLElement {
+  const card = el('section', 'card')
+  card.append(el('h2', undefined, 'Inventory Overview'))
+
+  if (!inventory) {
+    card.append(el('p', 'lede', 'Loading inventory…'))
+    return card
+  }
+
+  const metrics = el('div', 'metrics selling-metrics has-six')
+  for (const metric of [
+    { label: 'Total', value: moneyOrDash(inventory.total) },
+    { label: 'PSA Vault', value: moneyOrDash(inventory.psaVault) },
+    { label: 'Fanatics Vault', value: moneyOrDash(inventory.fanaticsVault) },
+    { label: 'Fanatics Cash', value: moneyOrDash(inventory.fanaticsCash) },
+    { label: 'Alt Vault', value: moneyOrDash(inventory.altVault) }
+  ]) {
+    const block = el('div', 'metric')
+    block.append(el('p', 'metric-label', metric.label), el('p', 'metric-value', metric.value))
+    metrics.append(block)
+  }
+
+  const physical = el('div', 'metric')
+  physical.append(el('p', 'metric-label', 'Physical'))
+  const input = el('input', 'inventory-physical')
+  input.type = 'text'
+  input.inputMode = 'decimal'
+  input.placeholder = '—'
+  input.value = inventory.physical === null ? '' : String(inventory.physical)
+  input.autocomplete = 'off'
+  input.disabled = busy !== null
+  input.addEventListener('change', () => {
+    void savePhysicalInventory(input.value)
+  })
+  physical.append(input)
+  metrics.append(physical)
+
+  card.append(metrics)
+  card.append(
+    el(
+      'p',
+      'note',
+      'Auto values refresh at most every 12 hours, or when you open that platform’s selling tab. Physical is edited here.'
+    )
+  )
+  return card
 }
 
 function chevronIcon(direction: 'left' | 'right'): SVGSVGElement {
@@ -590,6 +649,7 @@ async function signOut(): Promise<void> {
   form = { clientId: connection.clientId, clientSecret: '', spreadsheet: connection.spreadsheetId }
   overview = null
   monthly = null
+  inventory = null
   sheetYears = []
   selectedYear = null
   monthlyYear = null
@@ -601,6 +661,22 @@ async function signOut(): Promise<void> {
   render()
 }
 
+async function loadInventory(options: { renderAfter?: boolean } = {}): Promise<void> {
+  if (!window.redCheeks?.getInventoryOverview) return
+  const request = ++inventoryRequest
+  const result = await window.redCheeks.getInventoryOverview()
+  if (request !== inventoryRequest) return
+  inventory = result
+  if (options.renderAfter !== false) render()
+}
+
+async function savePhysicalInventory(raw: string): Promise<void> {
+  if (!window.redCheeks?.updatePhysicalInventory) return
+  const value = parseInventoryAmount(raw)
+  inventory = await window.redCheeks.updatePhysicalInventory({ value })
+  render()
+}
+
 async function loadOverview(refresh: boolean): Promise<void> {
   if (!window.redCheeks) return
   const request = ++overviewRequest
@@ -608,7 +684,9 @@ async function loadOverview(refresh: boolean): Promise<void> {
     busy = 'refresh'
     render()
   }
+  const inventoryPromise = loadInventory({ renderAfter: false })
   const result = await window.redCheeks.getYearlyOverview({ year: selectedYear, monthlyYear, refresh })
+  await inventoryPromise
   if (request !== overviewRequest) return
   if ('yearly' in result) {
     if (Array.isArray(result.yearly.years)) sheetYears = result.yearly.years
@@ -631,6 +709,7 @@ async function loadOverview(refresh: boolean): Promise<void> {
     }
     overview = null
     monthly = null
+    inventory = null
     sheetYears = []
     selectedYear = null
     monthlyYear = null

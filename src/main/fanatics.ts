@@ -40,6 +40,8 @@ const ACCESS_COOKIE = 'pwcc-access-token'
 const REFRESH_COOKIE = 'pwcc-refresh-token'
 const PAGE_SIZE = 100
 const MAX_PAGES = 30
+const BROWSER_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 const BIDS_QUERY = `
   query webGetActiveAuctionsBidsQuery(
@@ -175,8 +177,40 @@ function fanaticsSession() {
   return session.fromPartition(PARTITION)
 }
 
+/** Prefer Electron session fetch — Node's undici fetch is blocked by Cloudflare (403 HTML). */
+async function fanaticsFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  if (!headers.has('User-Agent')) headers.set('User-Agent', BROWSER_UA)
+  if (!headers.has('Accept')) headers.set('Accept', 'application/json')
+  if (!headers.has('Origin')) headers.set('Origin', 'https://www.fanaticscollect.com')
+  if (!headers.has('Referer')) headers.set('Referer', 'https://www.fanaticscollect.com/')
+  return fanaticsSession().fetch(url, { ...init, headers })
+}
+
 function clearBidCache(): void {
   bidCache = null
+}
+
+function authPage(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    const path = parsed.pathname.toLowerCase()
+    const host = parsed.hostname.toLowerCase()
+    if (host.includes('auth0') || host.includes('login.') || host.startsWith('auth.')) return true
+    return (
+      path === '/login' ||
+      path.startsWith('/login/') ||
+      path === '/signin' ||
+      path.startsWith('/signin/') ||
+      path.includes('/oauth') ||
+      path.includes('/mfa') ||
+      path.includes('/2fa') ||
+      path.includes('/verify') ||
+      path.includes('/challenge')
+    )
+  } catch {
+    return true
+  }
 }
 
 async function cookieValue(name: string): Promise<string | null> {
@@ -248,7 +282,7 @@ function clearSessionTokens(): void {
 async function refreshTokens(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
   let response: Response
   try {
-    response = await fetch(API_URL, {
+    response = await fanaticsFetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-platform': 'web', 'x-platform-app': 'collect' },
       body: JSON.stringify({ operationName: 'webRefreshTokenMutation', query: REFRESH_MUTATION, variables: { refreshToken } }),
@@ -259,15 +293,18 @@ async function refreshTokens(refreshToken: string): Promise<{ accessToken: strin
     throw new UserFacingError('Fanatics Collect could not be reached.')
   }
 
+  // 403 is often Cloudflare, not an expired session — do not wipe credentials.
+  if (response.status === 401) {
+    clearSessionTokens()
+    throw new UserFacingError('Sign in again to Fanatics Collect.')
+  }
+  if (!response.ok) throw new UserFacingError('Fanatics Collect could not be reached.')
+
   const body = (await response.json().catch(() => null)) as {
     data?: { collectRefreshToken?: { accessToken?: unknown; refreshToken?: unknown } }
   } | null
   const next = body?.data?.collectRefreshToken
-  if (response.status === 401 || response.status === 403) {
-    clearSessionTokens()
-    throw new UserFacingError('Sign in again to Fanatics Collect.')
-  }
-  if (!response.ok) throw new UserFacingError('Fanatics Collect could not be read.')
+  if (!body) throw new UserFacingError('Fanatics Collect could not be reached.')
   if (typeof next?.accessToken !== 'string' || typeof next.refreshToken !== 'string') {
     clearSessionTokens()
     throw new UserFacingError('Sign in again to Fanatics Collect.')
@@ -316,7 +353,7 @@ async function graphql(
 ): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(`${API_URL}?webGetActiveAuctionsBidsQuery`, {
+    response = await fanaticsFetch(`${API_URL}?webGetActiveAuctionsBidsQuery`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -343,15 +380,16 @@ async function graphql(
     throw new UserFacingError('Fanatics Collect could not be reached.')
   }
 
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     clearSessionTokens()
     throw new UserFacingError('Sign in again to Fanatics Collect.')
   }
-  if (!response.ok) throw new UserFacingError('Fanatics Collect could not be read.')
+  if (!response.ok) throw new UserFacingError('Fanatics Collect could not be reached.')
 
   const body = (await response.json().catch(() => null)) as { data?: { collectCurrentUserV2?: unknown }; errors?: unknown[] } | null
-  if (!body?.data?.collectCurrentUserV2) {
-    if (body?.errors?.length) throw new UserFacingError('Fanatics Collect could not be read.')
+  if (!body) throw new UserFacingError('Fanatics Collect could not be reached.')
+  if (!body.data?.collectCurrentUserV2) {
+    if (body.errors?.length) throw new UserFacingError('Fanatics Collect could not be read.')
     clearSessionTokens()
     throw new UserFacingError('Sign in again to Fanatics Collect.')
   }
@@ -367,7 +405,7 @@ export async function fanaticsQuery(
   const token = await accessToken(report)
   let response: Response
   try {
-    response = await fetch(`${API_URL}?${operationName}`, {
+    response = await fanaticsFetch(`${API_URL}?${operationName}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -383,15 +421,16 @@ export async function fanaticsQuery(
     throw new UserFacingError('Fanatics Collect could not be reached.')
   }
 
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     clearSessionTokens()
     throw new UserFacingError('Sign in again to Fanatics Collect.')
   }
-  if (!response.ok) throw new UserFacingError('Fanatics Collect could not be read.')
+  if (!response.ok) throw new UserFacingError('Fanatics Collect could not be reached.')
 
   const body = (await response.json().catch(() => null)) as { data?: unknown; errors?: unknown[] } | null
-  if (!body?.data || typeof body.data !== 'object') {
-    if (body?.errors?.length) throw new UserFacingError('Fanatics Collect could not be read.')
+  if (!body) throw new UserFacingError('Fanatics Collect could not be reached.')
+  if (!body.data || typeof body.data !== 'object') {
+    if (body.errors?.length) throw new UserFacingError('Fanatics Collect could not be read.')
     clearSessionTokens()
     throw new UserFacingError('Sign in again to Fanatics Collect.')
   }
@@ -448,7 +487,7 @@ const AUCTIONS_QUERY = `
 async function todaysWeeklyAuctionId(): Promise<string | null> {
   let response: Response
   try {
-    response = await fetch(API_URL, {
+    response = await fanaticsFetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-platform': 'web', 'x-platform-app': 'collect' },
       body: JSON.stringify({ query: AUCTIONS_QUERY }),
@@ -654,6 +693,7 @@ function delay(ms: number): Promise<void> {
 }
 
 async function runFanaticsSignIn(report: Report): Promise<void> {
+  await fanaticsSession().clearStorageData()
   const win = new BrowserWindow({
     width: 960,
     height: 760,
@@ -668,10 +708,18 @@ async function runFanaticsSignIn(report: Report): Promise<void> {
     }
   })
   signInWindow = win
-  win.webContents.setUserAgent(
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-  )
-  win.webContents.setWindowOpenHandler(() => ({ action: 'allow' }))
+  win.webContents.setUserAgent(BROWSER_UA)
+  win.webContents.setWindowOpenHandler(() => ({
+    action: 'allow',
+    overrideBrowserWindowOptions: {
+      webPreferences: {
+        partition: PARTITION,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true
+      }
+    }
+  }))
 
   const signInState: { outcome: 'pending' | 'success' | 'cancel' } = { outcome: 'pending' }
   win.on('closed', () => {
@@ -690,18 +738,30 @@ async function runFanaticsSignIn(report: Report): Promise<void> {
   }
 
   report({ id: 'wait', label: 'Waiting for you to sign in' })
-  const deadline = Date.now() + 5 * 60_000
+  const deadline = Date.now() + 10 * 60_000
+  let signedInPageSince = 0
   while (Date.now() < deadline) {
     if (signInState.outcome === 'cancel') throw new UserFacingError('Fanatics sign-in was canceled.')
+    const url = win.isDestroyed() ? '' : win.webContents.getURL()
+    const stillSigningIn = win.isDestroyed() || authPage(url)
+    report({
+      id: 'wait',
+      label: stillSigningIn ? 'Waiting for you to sign in' : 'Saving your Fanatics session'
+    })
     const refresh = (await pageCookie(win, REFRESH_COOKIE)) ?? (await cookieValue(REFRESH_COOKIE))
-    if (refresh && !tokenExpired(refresh)) {
-      signInState.outcome = 'success'
-      report({ id: 'save', label: 'Saving your Fanatics session' })
-      saveStoredRefreshToken(refresh)
-      clearBidCache()
-      notifySessionCleared()
-      if (!win.isDestroyed()) win.close()
-      return
+    if (refresh && !tokenExpired(refresh) && !stillSigningIn) {
+      if (!signedInPageSince) signedInPageSince = Date.now()
+      if (Date.now() - signedInPageSince >= 1_500) {
+        signInState.outcome = 'success'
+        report({ id: 'save', label: 'Saving your Fanatics session' })
+        saveStoredRefreshToken(refresh)
+        clearBidCache()
+        notifySessionCleared()
+        if (!win.isDestroyed()) win.close()
+        return
+      }
+    } else {
+      signedInPageSince = 0
     }
     await delay(400)
   }

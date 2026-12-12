@@ -11,6 +11,7 @@ import {
 } from '../shared/altSelling'
 import { altQuery, hasStoredAltSession, whenAltSessionCleared } from './alt'
 import { logSafe, UserFacingError } from './errors'
+import { recordInventoryFromAlt } from './inventoryRecord'
 
 const PAGE_SIZE = 24
 const MAX_CARD_PAGES = 40
@@ -117,5 +118,7 @@ export async function altSellingBoard(refresh: boolean, report: Report = quiet):
   if (!hasStoredAltSession()) return { status: 'signed-out' }
   if (refresh || !cache) cache = await fetchSelling(report)
   report({ id: 'prepare', label: 'Preparing your vault' })
-  return buildAltSellingBoard(cache)
+  const snapshot = buildAltSellingBoard(cache)
+  recordInventoryFromAlt(snapshot)
+  return snapshot
 }

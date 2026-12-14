@@ -41,7 +41,7 @@ const psaChromeSite: SignedInSite = {
 
 type Report = (step: LoadStep) => void
 type CacheItem = PsaVaultItem & { ebayItemId: string | null; certNumber: string }
-type Cache = { vaulted: CacheItem[]; listed: CacheItem[]; sold: PsaSoldItem[] }
+type Cache = { vaulted: CacheItem[]; listed: CacheItem[]; inbound: CacheItem[]; sold: PsaSoldItem[] }
 
 const quiet: Report = () => {}
 
@@ -189,7 +189,18 @@ function boardFrom(cacheData: Cache): PsaSellingSnapshot {
     cacheData.sold,
     readPsaNotes(),
     Date.now(),
-    latestLikesUpdatedAt()
+    latestLikesUpdatedAt(),
+    cacheData.inbound.map((item) => ({
+      id: item.id,
+      name: item.name,
+      url: psaCardUrl(item.id),
+      listingPrice: null,
+      likes: null,
+      vaultedDay: null,
+      listed: false,
+      ebayItemId: null,
+      certNumber: item.certNumber || null
+    }))
   )
 }
 
@@ -202,6 +213,7 @@ async function fetchVaultData(report: Report): Promise<Cache> {
   const tokens = await ensureSessionCookies()
   report({ id: 'vaulted cards', label: 'Loading vaulted cards' })
   const collection = await fetchPsaCollection(tokens.accessToken)
+  report({ id: 'inbound cards', label: 'Loading inbound cards' })
   report({ id: 'listed cards', label: 'Loading listed cards' })
   report({ id: 'sold cards', label: 'Loading sold cards' })
 

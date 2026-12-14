@@ -1,6 +1,6 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatLastUpdated, formatLikesCheckedAt, formatUsd } from '../../shared/present'
-import type { PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
+import type { PsaInboundCard, PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
 import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl } from '../../shared/psaSelling'
 
 type Banner = { text: string; tone: 'info' | 'error' }
@@ -36,7 +36,7 @@ export function bindPsaSelling(render: () => void): void {
   if (!statusClock) {
     statusClock = setInterval(() => {
       if (busy || snapshot?.status !== 'ready') return
-      if (!document.querySelector('.sell-psa-vaulted')) return
+      if (!document.querySelector('.sell-psa-vaulted') && !document.querySelector('.sell-psa-inbound')) return
       requestRender()
     }, 15_000)
   }
@@ -134,6 +134,7 @@ export function psaSellingPanel(): HTMLElement {
   stack.append(overviewCard())
   if (snapshot.status === 'ready') {
     if (snapshot.vaulted.length > 0) stack.append(vaultedCard(snapshot.vaulted))
+    if (snapshot.inbound.length > 0) stack.append(inboundCard(snapshot.inbound))
     if (banner) stack.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
   }
   return stack
@@ -415,6 +416,59 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
   list.append(block)
   card.append(list)
   return card
+}
+
+function inboundCard(items: PsaInboundCard[]): HTMLElement {
+  const card = el('section', 'card wide')
+  const header = el('div', 'card-header')
+  header.append(el('h2', undefined, 'Inbound cards'))
+  card.append(header)
+  card.append(el('p', 'note bid-note', `${cardsLabel(items.length)} inbound · not ready to list`))
+  const list = el('div', 'bid-list')
+  const block = el('section', 'bid-section sell-psa-inbound')
+  const head = el('div', 'bid-row bid-head')
+  for (const label of ['Item', 'Cert', 'Purchase']) {
+    head.append(el('span', undefined, label))
+  }
+  block.append(head)
+  for (const item of items) block.append(inboundRow(item))
+  list.append(block)
+  card.append(list)
+  return card
+}
+
+function inboundRow(item: PsaInboundCard): HTMLElement {
+  const row = el('div', 'bid-row')
+  const itemCell = el('div', 'bid-item')
+  const name = el('button', 'bid-name')
+  name.type = 'button'
+  name.append(el('span', 'bid-status is-watching', 'Inbound'))
+  const title = el('span', 'bid-title', item.name)
+  title.addEventListener('mouseenter', () => showTitleTip(title, item.name))
+  title.addEventListener('mouseleave', hideTitleTip)
+  name.append(title)
+  name.addEventListener('click', () => {
+    void openListing(psaCardUrl(item.id))
+  })
+  itemCell.append(name)
+
+  const cert = el('div', 'bid-money')
+  cert.append(el('span', 'bid-figure bid-cert', item.certNumber ?? '—'))
+
+  const purchase = el('label', 'bid-market')
+  const input = el('input')
+  input.type = 'text'
+  input.inputMode = 'decimal'
+  input.placeholder = 'Cost'
+  input.value = item.purchasePrice === null ? '' : String(item.purchasePrice)
+  input.autocomplete = 'off'
+  input.addEventListener('change', () => {
+    void savePurchase(item.id, input.value)
+  })
+  purchase.append(input)
+
+  row.append(itemCell, cert, purchase)
+  return row
 }
 
 function vaultedRow(item: PsaVaultedCard): HTMLElement {

@@ -158,6 +158,12 @@ function isVaultedStatus(value: unknown): boolean {
   return status === 'VAULTED'
 }
 
+/** Collectors UI “Vault Bound” — inbound to the vault, not listable yet. */
+function isInboundStatus(value: unknown): boolean {
+  const status = text(value).toUpperCase().replace(/\s+/g, '_')
+  return status === 'SENDING' || status === 'VAULT_BOUND' || status === 'VAULTBOUND'
+}
+
 async function fetchVaultedDaysByCert(accessToken: string): Promise<Record<string, number>> {
   const response = await psaSession().fetch(EXPORT_URL, {
     headers: {
@@ -177,12 +183,12 @@ async function fetchVaultedDaysByCert(accessToken: string): Promise<Record<strin
 export async function fetchPsaCollection(accessToken: string): Promise<{
   vaulted: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }>
   listed: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }>
+  inbound: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }>
   sold: PsaSoldItem[]
 }> {
-  // Vault status codes from Collectors: 3=VAULTED, 9=VAULTED+listed on marketplace.
-  // Only vaulted cards — do not page the full ACTIVE collection.
+  // Vault status codes from Collectors: 0=SENDING/Vault Bound, 3=VAULTED, 9=VAULTED+listed.
   // CSV export carries Vaulted Date / Days Vaulted (missing from collection.list).
-  const [vaultRaw, listedRaw, soldRaw, vaultedDaysByCert] = await Promise.all([
+  const [vaultRaw, inboundRaw, listedRaw, soldRaw, vaultedDaysByCert] = await Promise.all([
     collectionListAll(
       {
         collectibleStatusFilters: ['ACTIVE'],
@@ -194,6 +200,20 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
       },
       accessToken
     ),
+    collectionListAll(
+      {
+        collectibleStatusFilters: ['ACTIVE'],
+        vaultStatusFilters: [0],
+        filters: {},
+        sortOrder: 'DESC',
+        sortBy: ['ACQUIRED_DATE'],
+        pageSize: 100
+      },
+      accessToken
+    ).catch((error) => {
+      logSafe(error)
+      return [] as unknown[]
+    }),
     collectionListAll(
       {
         collectibleStatusFilters: ['ACTIVE'],
@@ -259,8 +279,20 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
     if (typeof fromCsv === 'number') item.vaultedDay = fromCsv
   }
 
+  const inbound: Array<PsaVaultItem & { ebayItemId: string | null; certNumber: string }> = []
+  const seenInbound = new Set<string>()
+  for (const raw of inboundRaw) {
+    if (!raw || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    if (!isInboundStatus(record.vaultStatus)) continue
+    const item = parseCollectorsCollectible(raw)
+    if (!item || byId.has(item.id) || seenInbound.has(item.id)) continue
+    seenInbound.add(item.id)
+    inbound.push({ ...item, listed: false, listingPrice: null, ebayItemId: null, likes: null })
+  }
+
   const vaulted = [...byId.values()]
   const listed = vaulted.filter((item) => item.listed)
   const sold = soldRaw.map(parseCollectorsSoldCollectible).filter((item): item is PsaSoldItem => item !== null)
-  return { vaulted, listed, sold }
+  return { vaulted, listed, inbound, sold }
 }

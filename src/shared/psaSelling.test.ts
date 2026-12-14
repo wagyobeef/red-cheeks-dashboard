@@ -177,4 +177,38 @@ describe('buildPsaSellingBoard', () => {
       ]
     )
   })
+
+  it('keeps inbound cards separate and folds their purchase prices into reported cost', () => {
+    const board = buildPsaSellingBoard(
+      [item({ id: 'v1', name: 'Vaulted Card', certNumber: '111' })],
+      [],
+      [],
+      {
+        v1: { purchasePrice: 40 },
+        i1: { purchasePrice: 25 },
+        i2: { purchasePrice: 10 }
+      },
+      NOW,
+      null,
+      [
+        item({ id: 'i1', name: 'Inbound High', certNumber: '222' }),
+        item({ id: 'i2', name: 'Inbound Low', certNumber: '333' }),
+        // Same id as vaulted — should not duplicate once vaulted.
+        item({ id: 'v1', name: 'Already Vaulted', certNumber: '111' })
+      ]
+    )
+
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    assert.equal(board.cardCount, 1)
+    assert.equal(board.reportedCost, 75)
+    assert.equal(board.vaulted.length, 1)
+    assert.deepEqual(
+      board.inbound.map((card) => [card.id, card.certNumber, card.purchasePrice]),
+      [
+        ['i1', '222', 25],
+        ['i2', '333', 10]
+      ]
+    )
+  })
 })

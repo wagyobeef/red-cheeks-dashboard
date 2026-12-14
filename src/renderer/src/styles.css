@@ -636,6 +636,29 @@ button.secondary:disabled {
   animation: likes-refresh-spin 0.8s linear infinite;
 }
 
+.bid-section.sell-psa-inbound {
+  grid-template-columns: minmax(220px, 1.7fr) 100px 110px;
+  min-width: 480px;
+}
+
+.bid-section.sell-psa-inbound .bid-figure {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bid-section.sell-psa-inbound .bid-cert {
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.bid-section.sell-psa-inbound .bid-row:not(.bid-head) {
+  cursor: default;
+}
+
+.bid-section.sell-psa-inbound .bid-name {
+  cursor: pointer;
+}
+
 @keyframes likes-refresh-spin {
   to {
     transform: rotate(360deg);
@@ -801,6 +824,11 @@ button.bid-name {
 .bid-status.is-ended {
   color: var(--muted);
   background: #efe8df;
+}
+
+.bid-status.is-watching {
+  color: #5a4a2f;
+  background: #efe6d6;
 }
 
 .bid-compare {

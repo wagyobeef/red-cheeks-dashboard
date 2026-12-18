@@ -1,0 +1,280 @@
+import { session, shell } from 'electron'
+import {
+  applyGixenEndTimes,
+  buildEbayAuctionsBoard,
+  buildGixenUpdatePayload,
+  isEbayItemUrl,
+  looksLoggedIntoGixen,
+  parseEbaySnipeDelete,
+  parseEbaySnipeUpdate,
+  parseGixenApiEndTimes,
+  parseGixenSnipes,
+  type EbayAuctionsSnapshot,
+  type EbaySnipe
+} from '../shared/ebayAuctions'
+import type { LoadStep } from '../shared/fanatics'
+import { UserFacingError, logSafe } from './errors'
+import {
+  clearGixenCredentials,
+  getGixenConnectionState,
+  getGixenCredentials,
+  hasStoredGixenSession,
+  saveGixenCredentials
+} from './gixenStore'
+
+const PARTITION = 'persist:gixen'
+const BASE = 'https://www.gixen.com/main/'
+const LOGIN_URL = `${BASE}home_1.php`
+const HOME_URL = `${BASE}home_2.php`
+const BROWSER_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+type Report = (step: LoadStep) => void
+const quiet: Report = () => {}
+
+let cache: EbaySnipe[] | null = null
+let loginPromise: Promise<string> | null = null
+
+function gixenSession() {
+  return session.fromPartition(PARTITION)
+}
+
+function clearCache(): void {
+  cache = null
+}
+
+function resolveGixenUrl(action: string): string {
+  try {
+    const url = new URL(action || 'home_2.php', BASE)
+    const host = url.hostname.toLowerCase()
+    if (url.protocol !== 'https:' || !(host === 'gixen.com' || host.endsWith('.gixen.com'))) {
+      throw new UserFacingError('Gixen returned an unexpected form URL.')
+    }
+    return url.toString()
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error
+    throw new UserFacingError('Gixen returned an unexpected form URL.')
+  }
+}
+
+async function postForm(action: string, fields: Record<string, string>): Promise<string> {
+  const body = new URLSearchParams()
+  for (const [key, value] of Object.entries(fields)) body.set(key, value)
+  const response = await gixenSession().fetch(resolveGixenUrl(action), {
+    method: 'POST',
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'User-Agent': BROWSER_UA
+    },
+    body,
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (!response.ok) {
+    throw new UserFacingError(`Gixen responded with HTTP ${response.status}.`)
+  }
+  return await response.text()
+}
+
+async function fetchHomeHtml(): Promise<string> {
+  const response = await gixenSession().fetch(HOME_URL, {
+    method: 'GET',
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'User-Agent': BROWSER_UA
+    },
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (!response.ok) {
+    throw new UserFacingError(`Gixen responded with HTTP ${response.status}.`)
+  }
+  return await response.text()
+}
+
+async function loginWithStoredCredentials(report: Report): Promise<string> {
+  const credentials = getGixenCredentials()
+  if (!credentials) throw new UserFacingError('Save your Gixen username and password first.')
+
+  report({ id: 'sign-in', label: 'Signing in to Gixen' })
+  await gixenSession().clearStorageData().catch((error) => logSafe(error))
+
+  await postForm(LOGIN_URL, {
+    username: credentials.username,
+    password: credentials.password,
+    signin: 'signin',
+    Submit: 'Log in Now'
+  })
+
+  const home = await fetchHomeHtml()
+  if (!looksLoggedIntoGixen(home)) {
+    throw new UserFacingError('Gixen did not accept that username and password.')
+  }
+  return home
+}
+
+async function ensureLoggedIn(report: Report): Promise<string> {
+  if (!loginPromise) {
+    loginPromise = loginWithStoredCredentials(report).finally(() => {
+      loginPromise = null
+    })
+  }
+  return loginPromise
+}
+
+async function fetchApiEndTimes(): Promise<ReturnType<typeof parseGixenApiEndTimes>> {
+  const credentials = getGixenCredentials()
+  if (!credentials) return {}
+  try {
+    const url = new URL('https://www.gixen.com/api.php')
+    url.searchParams.set('username', credentials.username)
+    url.searchParams.set('password', credentials.password)
+    url.searchParams.set('listsnipesmain', '1')
+    const response = await gixenSession().fetch(url.toString(), {
+      method: 'GET',
+      headers: { Accept: 'text/plain,text/html', 'User-Agent': BROWSER_UA },
+      signal: AbortSignal.timeout(20_000)
+    })
+    if (!response.ok) return {}
+    return parseGixenApiEndTimes(await response.text())
+  } catch (error) {
+    logSafe(error)
+    return {}
+  }
+}
+
+function hasRemaining(snipe: EbaySnipe): boolean {
+  return snipe.remainingSeconds !== null && Number.isFinite(snipe.remainingSeconds)
+}
+
+/** Keep prior remaining times by eBay item id when a mutate response omits them. */
+function preserveRemaining(previous: EbaySnipe[] | null, next: EbaySnipe[]): EbaySnipe[] {
+  if (!previous?.length) return next
+  const prior = new Map(previous.map((snipe) => [snipe.id, snipe]))
+  return next.map((snipe) => {
+    if (hasRemaining(snipe)) return snipe
+    const fromCache = prior.get(snipe.id)
+    if (!fromCache || !hasRemaining(fromCache)) return snipe
+    return {
+      ...snipe,
+      remainingSeconds: fromCache.remainingSeconds,
+      remainingLabel: fromCache.remainingLabel
+    }
+  })
+}
+
+async function finalizeSnipes(snipes: EbaySnipe[], report: Report = quiet): Promise<EbaySnipe[]> {
+  if (snipes.every(hasRemaining)) return snipes
+  report({ id: 'end-times', label: 'Loading auction end times' })
+  return applyGixenEndTimes(snipes, await fetchApiEndTimes())
+}
+
+async function loadSnipes(report: Report): Promise<EbaySnipe[]> {
+  report({ id: 'snipes', label: 'Loading My Snipes from Gixen' })
+  const html = await ensureLoggedIn(report)
+  return finalizeSnipes(parseGixenSnipes(html), report)
+}
+
+function boardFrom(snipes: EbaySnipe[]): EbayAuctionsSnapshot {
+  return buildEbayAuctionsBoard(snipes)
+}
+
+export { hasStoredGixenSession, getGixenConnectionState }
+
+export async function ebayAuctionsBoard(refresh: boolean, report: Report = quiet): Promise<EbayAuctionsSnapshot> {
+  if (!hasStoredGixenSession()) return { status: 'signed-out' }
+  try {
+    if (refresh || !cache) cache = await loadSnipes(report)
+    report({ id: 'prepare', label: 'Preparing your snipes' })
+    return boardFrom(cache)
+  } catch (error) {
+    if (error instanceof UserFacingError && /username and password|Save your Gixen/i.test(error.message)) {
+      clearCache()
+      return { status: 'error', message: error.message }
+    }
+    throw error
+  }
+}
+
+export async function updateEbaySnipe(input: unknown): Promise<EbayAuctionsSnapshot> {
+  const { id, scheduledBid } = parseEbaySnipeUpdate(input)
+  if (!hasStoredGixenSession()) return { status: 'signed-out' }
+  if (!cache) cache = await loadSnipes(quiet)
+  const snipe = cache.find((item) => item.id === id)
+  if (!snipe) throw new UserFacingError('That snipe could not be found on Gixen.')
+  if (!snipe.dbidid) throw new UserFacingError('That snipe is missing a Gixen id and cannot be updated.')
+
+  const previous = cache
+  await ensureLoggedIn(quiet)
+  const html = await postForm(snipe.modifyAction, buildGixenUpdatePayload(snipe, scheduledBid))
+  if (!looksLoggedIntoGixen(html)) {
+    clearCache()
+    throw new UserFacingError('Sign in to Gixen again.')
+  }
+  let next = preserveRemaining(previous, parseGixenSnipes(html))
+  const updated = next.find((item) => item.id === id)
+  if (!updated || Math.abs(updated.scheduledBid - scheduledBid) > 0.009) {
+    cache = await loadSnipes(quiet)
+    const confirmed = cache.find((item) => item.id === id)
+    if (!confirmed || Math.abs(confirmed.scheduledBid - scheduledBid) > 0.009) {
+      throw new UserFacingError('Gixen did not confirm the scheduled bid change.')
+    }
+    return boardFrom(cache)
+  }
+  cache = await finalizeSnipes(next)
+  return boardFrom(cache)
+}
+
+export async function deleteEbaySnipe(input: unknown): Promise<EbayAuctionsSnapshot> {
+  const { id } = parseEbaySnipeDelete(input)
+  if (!hasStoredGixenSession()) return { status: 'signed-out' }
+  if (!cache) cache = await loadSnipes(quiet)
+  const snipe = cache.find((item) => item.id === id)
+  if (!snipe) throw new UserFacingError('That snipe could not be found on Gixen.')
+  if (!snipe.dbidid || Object.keys(snipe.deleteFields).length === 0) {
+    throw new UserFacingError('That snipe is missing a Gixen delete control.')
+  }
+
+  const previous = cache
+  await ensureLoggedIn(quiet)
+  const html = await postForm(snipe.deleteAction, snipe.deleteFields)
+  if (!looksLoggedIntoGixen(html)) {
+    clearCache()
+    throw new UserFacingError('Sign in to Gixen again.')
+  }
+  const parsed = parseGixenSnipes(html)
+  if (parsed.some((item) => item.id === id)) {
+    cache = await loadSnipes(quiet)
+    if (cache.some((item) => item.id === id)) {
+      throw new UserFacingError('Gixen did not confirm the snipe deletion.')
+    }
+    return boardFrom(cache)
+  }
+  // Drop by eBay item id and keep prior remaining times so sort order doesn't jump.
+  cache = await finalizeSnipes(preserveRemaining(previous, parsed).filter((item) => item.id !== id))
+  return boardFrom(cache)
+}
+
+export async function openEbayListing(url: string): Promise<void> {
+  const target = url.trim()
+  if (!isEbayItemUrl(target)) throw new UserFacingError('That eBay listing could not be opened.')
+  await shell.openExternal(target)
+}
+
+export function saveGixenConnection(input: { username: string; password: string }): void {
+  saveGixenCredentials(input)
+  clearCache()
+}
+
+export async function signInToGixen(report: Report = quiet): Promise<void> {
+  if (!hasStoredGixenSession()) throw new UserFacingError('Save your Gixen username and password first.')
+  clearCache()
+  await loadSnipes(report)
+}
+
+export async function signOutOfGixen(): Promise<void> {
+  clearGixenCredentials()
+  clearCache()
+  await gixenSession().clearStorageData().catch((error) => logSafe(error))
+}
+
+export { parseEbaySnipeUpdate, parseEbaySnipeDelete }

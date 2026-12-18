@@ -20,6 +20,16 @@ import { clearEbayConnection, getEbayConnectionState, saveEbayConnection } from 
 import { refreshPsaLike } from './psaLikes'
 import { isPsaEbayUrl, type PsaSellingSnapshot } from '../shared/psaSelling'
 import {
+  deleteEbaySnipe,
+  ebayAuctionsBoard,
+  getGixenConnectionState,
+  openEbayListing,
+  saveGixenConnection,
+  signInToGixen,
+  signOutOfGixen,
+  updateEbaySnipe
+} from './gixen'
+import {
   altBoard,
   hasStoredAltSession,
   openAltListing,
@@ -89,6 +99,7 @@ function progressReport(
     | 'fanatics:selling-progress'
     | 'alt:progress'
     | 'alt:selling-progress'
+    | 'gixen:progress'
     | 'psa:selling-progress'
     | 'psa:progress'
 ): (step: LoadStep) => void {
@@ -267,6 +278,73 @@ function registerIpc(): void {
       return { ok: true as const }
     } catch (error) {
       return { ok: false as const, message: userMessage(error, 'That Alt listing could not be opened.') }
+    }
+  })
+
+  ipcMain.handle('gixen:session', () => getGixenConnectionState())
+
+  ipcMain.handle('gixen:board', async (event, input: unknown) => {
+    try {
+      return await ebayAuctionsBoard(requestedRefresh(input), progressReport(event.sender, 'gixen:progress'))
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'Gixen could not be read.') }
+    }
+  })
+
+  ipcMain.handle('gixen:save', (_event, input: unknown) => {
+    try {
+      if (typeof input !== 'object' || input === null) throw new UserFacingError('Enter your Gixen username and password.')
+      const record = input as { username?: unknown; password?: unknown }
+      saveGixenConnection({
+        username: typeof record.username === 'string' ? record.username : '',
+        password: typeof record.password === 'string' ? record.password : ''
+      })
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'Gixen credentials could not be saved.') }
+    }
+  })
+
+  ipcMain.handle('gixen:sign-in', async (event) => {
+    try {
+      await signInToGixen(progressReport(event.sender, 'gixen:progress'))
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'Gixen sign-in failed.') }
+    }
+  })
+
+  ipcMain.handle('gixen:sign-out', async () => {
+    try {
+      await signOutOfGixen()
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'Gixen sign-out failed.') }
+    }
+  })
+
+  ipcMain.handle('gixen:update', async (_event, input: unknown) => {
+    try {
+      return await updateEbaySnipe(input)
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'That snipe could not be updated.') }
+    }
+  })
+
+  ipcMain.handle('gixen:delete', async (_event, input: unknown) => {
+    try {
+      return await deleteEbaySnipe(input)
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'That snipe could not be deleted.') }
+    }
+  })
+
+  ipcMain.handle('gixen:open', async (_event, url: unknown) => {
+    try {
+      await openEbayListing(typeof url === 'string' ? url : '')
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'That eBay listing could not be opened.') }
     }
   })
 
@@ -519,6 +597,11 @@ async function runSmoke(win: BrowserWindow): Promise<void> {
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Alt Selling').click()
   `)
   checks.push(await waitForText(win, 'Sign in to Alt'))
+
+  await win.webContents.executeJavaScript(`
+    [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'eBay Auctions').click()
+  `)
+  checks.push(await waitForText(win, 'Enter your Gixen username and password'))
 
   await win.webContents.executeJavaScript(`
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'PSA Selling').click()

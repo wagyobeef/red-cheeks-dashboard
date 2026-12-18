@@ -91,7 +91,9 @@ export function parseCollectorsSoldCollectible(raw: unknown): PsaSoldItem | null
     id,
     name: buildName(record),
     proceeds: money(record.marketplaceProceedAmount) ?? money(record.marketplacePrice),
-    status
+    status,
+    certNumber: text(record.certNumber) || null,
+    listingPrice: money(record.marketplacePrice) ?? money(record.marketplaceStartingPrice)
   }
 }
 

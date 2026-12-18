@@ -55,3 +55,14 @@ Cards that are inbound to the PSA vault but not ready for listing. These items c
 - Purchase price (self-reported)
 
 Purchase prices for these inbound items should also factor into the Reported Cost in Overview. These purchase prices should also persist when the status of an item changes to Vaulted.
+
+### Pending sales
+
+Cards that are "Processing Payout" in the sold tab. For each card, we want to display the following information:
+
+- Item name
+- Cert
+- Purchase price (self-reported)
+- Listing price (price at which the card was sold)
+- Payout
+- Margin

@@ -7,6 +7,7 @@ import type { AltSellingSnapshot } from '../shared/altSelling'
 import type { SellingSnapshot } from '../shared/fanaticsSelling'
 import type { InventoryOverview } from '../shared/inventory'
 import type { PsaSellingSnapshot } from '../shared/psaSelling'
+import type { EbayAuctionsSnapshot } from '../shared/ebayAuctions'
 
 export type ActionResult = { ok: true } | { ok: false; message: string }
 
@@ -87,6 +88,28 @@ const api = {
     }
     ipcRenderer.on('fanatics:selling-progress', handler)
     return () => ipcRenderer.removeListener('fanatics:selling-progress', handler)
+  },
+  getGixenSession: (): Promise<{ username: string; hasPassword: boolean; signedIn: boolean }> =>
+    ipcRenderer.invoke('gixen:session'),
+  getEbayAuctionsBoard: (input: { refresh: boolean }): Promise<EbayAuctionsSnapshot> =>
+    ipcRenderer.invoke('gixen:board', input),
+  saveGixenConnection: (input: { username: string; password: string }): Promise<ActionResult> =>
+    ipcRenderer.invoke('gixen:save', input),
+  signInToGixen: (): Promise<ActionResult> => ipcRenderer.invoke('gixen:sign-in'),
+  signOutOfGixen: (): Promise<ActionResult> => ipcRenderer.invoke('gixen:sign-out'),
+  updateEbaySnipe: (input: { id: string; scheduledBid: number }): Promise<EbayAuctionsSnapshot> =>
+    ipcRenderer.invoke('gixen:update', input),
+  deleteEbaySnipe: (input: { id: string }): Promise<EbayAuctionsSnapshot> => ipcRenderer.invoke('gixen:delete', input),
+  openEbayAuctionListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('gixen:open', url),
+  onEbayAuctionsProgress: (listener: (step: LoadStep) => void): (() => void) => {
+    const handler = (_event: unknown, payload: unknown): void => {
+      if (typeof payload !== 'object' || payload === null) return
+      const record = payload as { id?: unknown; label?: unknown }
+      if (typeof record.id !== 'string' || typeof record.label !== 'string' || !record.id || !record.label) return
+      listener({ id: record.id, label: record.label })
+    }
+    ipcRenderer.on('gixen:progress', handler)
+    return () => ipcRenderer.removeListener('gixen:progress', handler)
   },
   getPsaSession: (): Promise<{ signedIn: boolean }> => ipcRenderer.invoke('psa:session'),
   signInToPsa: (): Promise<ActionResult> => ipcRenderer.invoke('psa:sign-in'),

@@ -1,6 +1,6 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatLastUpdated, formatLikesCheckedAt, formatUsd } from '../../shared/present'
-import type { PsaInboundCard, PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
+import type { PsaInboundCard, PsaPendingSale, PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
 import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl } from '../../shared/psaSelling'
 
 type Banner = { text: string; tone: 'info' | 'error' }
@@ -135,6 +135,7 @@ export function psaSellingPanel(): HTMLElement {
   if (snapshot.status === 'ready') {
     if (snapshot.vaulted.length > 0) stack.append(vaultedCard(snapshot.vaulted))
     if (snapshot.inbound.length > 0) stack.append(inboundCard(snapshot.inbound))
+    if (snapshot.pending.length > 0) stack.append(pendingSalesCard(snapshot.pending))
     if (banner) stack.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
   }
   return stack
@@ -468,6 +469,68 @@ function inboundRow(item: PsaInboundCard): HTMLElement {
   purchase.append(input)
 
   row.append(itemCell, cert, purchase)
+  return row
+}
+
+function pendingSalesCard(items: PsaPendingSale[]): HTMLElement {
+  const card = el('section', 'card wide')
+  const header = el('div', 'card-header')
+  header.append(el('h2', undefined, 'Pending sales'))
+  card.append(header)
+  const total =
+    snapshot?.status === 'ready' ? formatUsd(snapshot.pendingSalesTotal) : formatUsd(0)
+  card.append(el('p', 'note bid-note', `${cardsLabel(items.length)} processing payout · ${total}`))
+  const list = el('div', 'bid-list')
+  const block = el('section', 'bid-section sell-psa-pending')
+  const head = el('div', 'bid-row bid-head')
+  for (const label of ['Item', 'Cert', 'Purchase', 'Listing', 'Payout', 'Margin']) {
+    head.append(el('span', undefined, label))
+  }
+  block.append(head)
+  for (const item of items) block.append(pendingSaleRow(item))
+  list.append(block)
+  card.append(list)
+  return card
+}
+
+function pendingSaleRow(item: PsaPendingSale): HTMLElement {
+  const row = el('div', 'bid-row')
+  const itemCell = el('div', 'bid-item')
+  const name = el('button', 'bid-name')
+  name.type = 'button'
+  name.append(el('span', 'bid-status is-waiting', 'Processing'))
+  const title = el('span', 'bid-title', item.name)
+  title.addEventListener('mouseenter', () => showTitleTip(title, item.name))
+  title.addEventListener('mouseleave', hideTitleTip)
+  name.append(title)
+  name.addEventListener('click', () => {
+    void openListing(psaCardUrl(item.id))
+  })
+  itemCell.append(name)
+
+  const cert = el('div', 'bid-money')
+  cert.append(el('span', 'bid-figure bid-cert', item.certNumber ?? '—'))
+
+  const purchase = el('label', 'bid-market')
+  const input = el('input')
+  input.type = 'text'
+  input.inputMode = 'decimal'
+  input.placeholder = 'Cost'
+  input.value = item.purchasePrice === null ? '' : String(item.purchasePrice)
+  input.autocomplete = 'off'
+  input.addEventListener('change', () => {
+    void savePurchase(item.id, input.value)
+  })
+  purchase.append(input)
+
+  const listing = el('div', 'bid-money')
+  listing.append(el('span', 'bid-figure', money(item.listingPrice)))
+  const payout = el('div', 'bid-money')
+  payout.append(el('span', 'bid-figure', money(item.payout)))
+  const margin = el('div', 'bid-money')
+  margin.append(el('span', 'bid-figure', money(item.margin)))
+
+  row.append(itemCell, cert, purchase, listing, payout, margin)
   return row
 }
 

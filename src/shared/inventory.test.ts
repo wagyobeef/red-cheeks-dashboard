@@ -56,7 +56,8 @@ describe('inventory extractors', () => {
         pendingSalesTotal: 0,
         likesUpdatedAt: null,
         vaulted: [],
-        inbound: []
+        inbound: [],
+        pending: []
       }),
       321.5
     )

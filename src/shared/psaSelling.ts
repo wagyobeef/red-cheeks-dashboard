@@ -20,6 +20,9 @@ export type PsaSoldItem = {
   name: string
   proceeds: number | null
   status: string
+  certNumber?: string | null
+  /** Sale / listing price at which the card sold. */
+  listingPrice?: number | null
 }
 
 export type PsaVaultedCard = {
@@ -48,6 +51,18 @@ export type PsaInboundCard = {
   certNumber: string | null
 }
 
+/** Cards with Sold Status “Processing Payout”. */
+export type PsaPendingSale = {
+  id: string
+  name: string
+  url: string
+  purchasePrice: number | null
+  listingPrice: number | null
+  payout: number | null
+  margin: number | null
+  certNumber: string | null
+}
+
 export type PsaSellingSnapshot =
   | {
       status: 'ready'
@@ -57,6 +72,7 @@ export type PsaSellingSnapshot =
       likesUpdatedAt: number | null
       vaulted: PsaVaultedCard[]
       inbound: PsaInboundCard[]
+      pending: PsaPendingSale[]
     }
   | { status: 'empty'; message: string }
   | { status: 'signed-out' }
@@ -243,7 +259,9 @@ export function parsePsaCollectionCsv(csvText: string): {
         id,
         name,
         proceeds: csvMoney(at(soldProceedsIdx)),
-        status: soldStatus
+        status: soldStatus,
+        certNumber: cert || null,
+        listingPrice
       })
     }
   }
@@ -449,11 +467,15 @@ export function parsePsaSoldItems(payload: unknown): PsaSoldItem[] {
       const name = nameOf(record)
       if (!id || !name || seen.has(id)) continue
       seen.add(id)
+      const cert =
+        text(record.certNumber) || text(record.cert) || text(record.certificationId) || null
       items.push({
         id,
         name,
         proceeds: proceedsOf(record),
-        status: statusOf(record)
+        status: statusOf(record),
+        certNumber: cert,
+        listingPrice: listingPriceOf(record)
       })
     }
   }
@@ -594,8 +616,37 @@ export function buildPsaSellingBoard(
     return a.name.localeCompare(b.name)
   })
 
+  const pendingSource = sold.filter((item) => isProcessingPayout(item.status))
+  const pendingRows: PsaPendingSale[] = pendingSource.map((item) => {
+    const purchasePrice = notes[item.id]?.purchasePrice ?? null
+    const payout = item.proceeds
+    const listingPrice =
+      typeof item.listingPrice === 'number' && Number.isFinite(item.listingPrice) ? item.listingPrice : null
+    const margin =
+      purchasePrice !== null && payout !== null ? roundMoney(payout - purchasePrice) : null
+    return {
+      id: item.id,
+      name: item.name,
+      url: psaCardUrl(item.id),
+      purchasePrice,
+      listingPrice,
+      payout,
+      margin,
+      certNumber: item.certNumber?.trim() ? item.certNumber.trim() : null
+    }
+  })
+  pendingRows.sort((a, b) => {
+    const aPayout = a.payout
+    const bPayout = b.payout
+    if (aPayout === null && bPayout === null) return a.name.localeCompare(b.name)
+    if (aPayout === null) return 1
+    if (bPayout === null) return -1
+    if (aPayout !== bPayout) return bPayout - aPayout
+    return a.name.localeCompare(b.name)
+  })
+
   const pendingSalesTotal = roundMoney(
-    sold.reduce((sum, item) => (isProcessingPayout(item.status) ? sum + (item.proceeds ?? 0) : sum), 0)
+    pendingRows.reduce((sum, item) => sum + (item.payout ?? 0), 0)
   )
 
   return {
@@ -605,7 +656,8 @@ export function buildPsaSellingBoard(
     pendingSalesTotal,
     likesUpdatedAt,
     vaulted: rows,
-    inbound: inboundRows
+    inbound: inboundRows,
+    pending: pendingRows
   }
 }
 

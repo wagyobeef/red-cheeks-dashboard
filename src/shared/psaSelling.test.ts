@@ -118,13 +118,21 @@ describe('buildPsaSellingBoard', () => {
         })
       ],
       [
-        { id: 's1', name: 'Pending', proceeds: 90, status: 'Processing Payout' },
+        {
+          id: 's1',
+          name: 'Pending',
+          proceeds: 90,
+          status: 'Processing Payout',
+          certNumber: '999',
+          listingPrice: 110
+        },
         { id: 's2', name: 'Done', proceeds: 40, status: 'Paid' }
       ],
       {
         l1: { purchasePrice: 100 },
         u1: { purchasePrice: 80 },
-        u2: { purchasePrice: 20 }
+        u2: { purchasePrice: 20 },
+        s1: { purchasePrice: 50 }
       },
       NOW
     )
@@ -134,6 +142,17 @@ describe('buildPsaSellingBoard', () => {
     assert.equal(board.cardCount, 3)
     assert.equal(board.reportedCost, 200)
     assert.equal(board.pendingSalesTotal, 90)
+    assert.deepEqual(
+      board.pending.map((card) => [
+        card.id,
+        card.certNumber,
+        card.purchasePrice,
+        card.listingPrice,
+        card.payout,
+        card.margin
+      ]),
+      [['s1', '999', 50, 110, 90, 40]]
+    )
     assert.deepEqual(
       board.vaulted.map((card) => [
         card.id,

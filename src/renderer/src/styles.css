@@ -641,6 +641,92 @@ button.secondary:disabled {
   min-width: 480px;
 }
 
+.bid-section.sell-psa-pending {
+  grid-template-columns: minmax(220px, 1.7fr) 100px 110px 110px 110px 100px;
+  min-width: 820px;
+}
+
+.bid-section.ebay-snipes {
+  grid-template-columns: minmax(220px, 1.4fr) 88px 110px 100px 100px max-content;
+  min-width: 980px;
+}
+
+.bid-section.ebay-snipes .bid-seller {
+  text-transform: none;
+  word-break: break-word;
+}
+
+.bid-section.ebay-snipes .bid-remaining {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bid-section.ebay-snipes .bid-title {
+  -webkit-line-clamp: 3;
+}
+
+.bid-section.ebay-snipes .bid-figure {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bid-section.ebay-snipes .bid-row:not(.bid-head) {
+  cursor: default;
+}
+
+.bid-section.ebay-snipes .bid-name {
+  cursor: pointer;
+}
+
+.bid-section.ebay-snipes .ebay-snipe-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.bid-section.ebay-snipes .ebay-snipe-actions input {
+  width: 120px;
+  min-width: 120px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  border-radius: 6px;
+}
+
+.bid-section.ebay-snipes .ebay-snipe-actions input::placeholder {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.55;
+}
+
+.bid-section.ebay-snipes .ebay-snipe-button {
+  padding: 5px 9px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  border-radius: 6px;
+}
+
+.bid-section.sell-psa-pending .bid-figure {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bid-section.sell-psa-pending .bid-cert {
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.bid-section.sell-psa-pending .bid-row:not(.bid-head) {
+  cursor: default;
+}
+
+.bid-section.sell-psa-pending .bid-name {
+  cursor: pointer;
+}
+
 .bid-section.sell-psa-inbound .bid-figure {
   font-size: 12px;
   font-weight: 500;

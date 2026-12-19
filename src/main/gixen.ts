@@ -320,6 +320,22 @@ export async function deleteEbaySnipe(input: unknown): Promise<EbayAuctionsSnaps
   return await boardFrom(cache, quiet, false)
 }
 
+export async function purgeOldEbaySnipes(): Promise<EbayAuctionsSnapshot> {
+  if (!hasStoredGixenSession()) return { status: 'signed-out' }
+  await ensureLoggedIn(quiet)
+  const html = await postForm('home_2.php', {
+    purgecompleted: '1',
+    gixenlinkcontinue: '1'
+  })
+  if (!looksLoggedIntoGixen(html)) {
+    clearCache()
+    throw new UserFacingError('Sign in to Gixen again.')
+  }
+  cache = await loadSnipes(quiet)
+  watchCache = null
+  return await boardFrom(cache, quiet, true)
+}
+
 export async function openEbayListing(url: string): Promise<void> {
   const target = url.trim()
   if (!isEbayItemUrl(target)) throw new UserFacingError('That eBay listing could not be opened.')

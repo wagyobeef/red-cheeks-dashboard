@@ -31,6 +31,8 @@ Scheduled bids should be sorted, from ending soonest to latest.
 
 At the end of each row, there should be an input, where a user can input a new scheduled bid and an update button. There should also be a delete button to cancel the scheduled bid. Both of these actions should reflect on the user's bids on Gixen.com.
 
+At the top right of the section, add a "Clean" button that cleans up auctions that have already ended. On Gixen.com, this is done using the "Purge Old" button.
+
 ## Watchlist
 
 Using the eBay API, we will display the items currently active on the user's eBay auction watchlist. For each item, we want the following information:

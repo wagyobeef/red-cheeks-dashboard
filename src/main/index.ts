@@ -23,6 +23,7 @@ import {
   createEbaySnipe,
   deleteEbaySnipe,
   ebayAuctionsBoard,
+  purgeOldEbaySnipes,
   getGixenConnectionState,
   openEbayListing,
   saveGixenConnection,
@@ -345,6 +346,14 @@ function registerIpc(): void {
       return await deleteEbaySnipe(input)
     } catch (error) {
       return { status: 'error' as const, message: userMessage(error, 'That snipe could not be deleted.') }
+    }
+  })
+
+  ipcMain.handle('gixen:purge', async () => {
+    try {
+      return await purgeOldEbaySnipes()
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'Ended auctions could not be cleaned on Gixen.') }
     }
   })
 

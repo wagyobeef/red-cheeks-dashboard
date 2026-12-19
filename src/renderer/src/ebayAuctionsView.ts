@@ -244,7 +244,16 @@ function signOutButton(): HTMLButtonElement {
 
 function listCard(items: EbaySnipe[]): HTMLElement {
   const card = el('section', 'card wide')
-  card.append(el('h2', undefined, 'Scheduled snipes'))
+  const header = el('div', 'card-header')
+  header.append(el('h2', undefined, 'Scheduled snipes'))
+  const clean = el('button', undefined, 'Clean')
+  clean.type = 'button'
+  clean.disabled = busy !== null
+  clean.addEventListener('click', () => {
+    void cleanEndedSnipes()
+  })
+  header.append(clean)
+  card.append(header)
   card.append(
     el(
       'p',
@@ -451,6 +460,19 @@ async function deleteSnipe(id: string): Promise<void> {
   snapshot = next
   if (next.status === 'error') banner = { text: next.message, tone: 'error' }
   else banner = { text: 'Snipe deleted on Gixen.', tone: 'info' }
+  requestRender()
+}
+
+async function cleanEndedSnipes(): Promise<void> {
+  if (!window.redCheeks?.purgeOldEbaySnipes) return
+  busy = 'load'
+  banner = null
+  requestRender()
+  const next = await window.redCheeks.purgeOldEbaySnipes()
+  busy = null
+  snapshot = next
+  if (next.status === 'error') banner = { text: next.message, tone: 'error' }
+  else banner = { text: 'Ended auctions cleaned on Gixen.', tone: 'info' }
   requestRender()
 }
 

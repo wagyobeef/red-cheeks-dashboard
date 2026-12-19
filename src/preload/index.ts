@@ -102,6 +102,7 @@ const api = {
   createEbaySnipe: (input: { id: string; scheduledBid: number }): Promise<EbayAuctionsSnapshot> =>
     ipcRenderer.invoke('gixen:create', input),
   deleteEbaySnipe: (input: { id: string }): Promise<EbayAuctionsSnapshot> => ipcRenderer.invoke('gixen:delete', input),
+  purgeOldEbaySnipes: (): Promise<EbayAuctionsSnapshot> => ipcRenderer.invoke('gixen:purge'),
   openEbayAuctionListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('gixen:open', url),
   onEbayAuctionsProgress: (listener: (step: LoadStep) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {

@@ -17,6 +17,7 @@ export type VaultCard = {
   name: string
   cert: string | null
   purchasePrice: number | null
+  guidePrice: number | null
   acquiredDay: number | null
   status: string
   custodyStatus: string
@@ -42,6 +43,7 @@ export type ListedCard = {
   purchasePrice: number | null
   listingPrice: number | null
   margin: number | null
+  guidePrice: number | null
   favorites: number | null
   daysListed: number | null
   daysOwned: number | null
@@ -269,11 +271,13 @@ function parseVaultCard(node: unknown): VaultCard | null {
     const listing = payoutListing(item)
     return listing ? [listing] : []
   }) : []
+  const pricing = recordOf(record.pricingInfo)
   return {
     id,
     name,
     cert: text(grading?.certNumber) || null,
     purchasePrice: dollars(cents(record.purchasePrice)),
+    guidePrice: dollars(cents(pricing?.guidePrice)),
     acquiredDay: calendarDay(vault.curatedDate) ?? calendarDay(record.purchaseDate),
     status: text(vault.status),
     custodyStatus: text(custody?.custodyStatus),
@@ -456,6 +460,7 @@ export function buildSellingBoard(
       purchasePrice: card.purchasePrice,
       listingPrice: listing.price,
       margin: card.purchasePrice === null || listing.price === null ? null : roundMoney(listing.price - card.purchasePrice),
+      guidePrice: card.guidePrice,
       favorites: listing.favorites,
       daysListed: daysBetween(listing.listedDay, today),
       daysOwned: daysBetween(card.acquiredDay, today)

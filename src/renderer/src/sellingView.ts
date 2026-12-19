@@ -60,8 +60,8 @@ function hideTitleTip(): void {
   if (titleTip) titleTip.hidden = true
 }
 
-function money(value: number | null): string {
-  return value === null ? '—' : formatUsd(value)
+function money(value: number | null | undefined): string {
+  return value == null ? '—' : formatUsd(value)
 }
 
 function days(value: number | null): string {
@@ -241,7 +241,7 @@ function tableCard(title: string, summary: string, sectionClass: string, headers
 }
 
 function listedCard(items: ListedCard[]): HTMLElement {
-  return tableCard('Listed cards', `${cardsLabel(items.length)} listed`, 'sell-listed', ['Item', 'Cert', 'Purchase', 'Listing', 'Margin', 'Favorites', 'Days listed', 'Days owned'], items.map(listedRow))
+  return tableCard('Listed cards', `${cardsLabel(items.length)} listed`, 'sell-listed', ['Item', 'Cert', 'Guide price', 'Purchase', 'Listing', 'Margin', 'Favorites', 'Days listed', 'Days owned'], items.map(listedRow))
 }
 
 function pendingCard(board: Extract<SellingSnapshot, { status: 'ready' }>): HTMLElement {
@@ -290,6 +290,7 @@ function openRow(name: string, url: string, cells: HTMLElement[]): HTMLElement {
 function listedRow(item: ListedCard): HTMLElement {
   return openRow(item.name, item.url, [
     el('span', 'bid-figure', item.cert ?? '—'),
+    el('span', 'bid-figure', money(item.guidePrice)),
     el('span', 'bid-figure', money(item.purchasePrice)),
     el('span', 'bid-figure', money(item.listingPrice)),
     el('span', 'bid-figure', money(item.margin)),

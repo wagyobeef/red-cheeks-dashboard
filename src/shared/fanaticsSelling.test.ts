@@ -22,6 +22,7 @@ function card(overrides: Partial<VaultCard> = {}): VaultCard {
     name: 'Charizard PSA 10',
     cert: '12345678',
     purchasePrice: 40,
+    guidePrice: 72,
     acquiredDay: calendarDay('2026-10-20'),
     status: 'STATUS_CURATED',
     custodyStatus: 'VAULTED',
@@ -93,6 +94,7 @@ describe('fanatics selling', () => {
               id: 'card-1',
               title: 'Charizard PSA 10',
               purchasePrice: { amountInCents: 4000, currency: 'USD' },
+              pricingInfo: { guidePrice: { amountInCents: 7200, currency: 'USD' } },
               purchaseDate: '2026-10-01',
               gradingInfo: { certNumber: '12345678' },
               custodyInfo: {
@@ -130,7 +132,27 @@ describe('fanatics selling', () => {
     assert.equal(collection.cards.length, 1)
     assert.equal(collection.cards[0]?.cert, '12345678')
     assert.equal(collection.cards[0]?.purchasePrice, 40)
+    assert.equal(collection.cards[0]?.guidePrice, 72)
     assert.equal(collection.cards[0]?.buyNow?.price, 80)
+    const withoutGuide = parseCollectionPage({
+      collectionsItems: {
+        edges: [
+          {
+            node: {
+              id: 'card-2',
+              title: 'No guide card',
+              purchasePrice: { amountInCents: 1000, currency: 'USD' },
+              custodyInfo: {
+                __typename: 'CollectionsCustodyVaultInfo',
+                custodyStatus: 'VAULTED',
+                vaultItem: { id: 'vault-2', status: 'STATUS_CURATED' }
+              }
+            }
+          }
+        ]
+      }
+    })
+    assert.equal(withoutGuide.cards[0]?.guidePrice, null)
     assert.equal(collection.cards[0]?.buyNow?.favorites, 0)
     assert.equal(collection.cards[0]?.payoutListings[0]?.listingType, 'WEEKLY')
     assert.equal(collection.cards[0]?.custodyStatus, 'VAULTED')
@@ -226,6 +248,7 @@ describe('fanatics selling', () => {
     assert.equal(board.listed[0]?.url, fanaticsCardUrl('buy-now', 'list-1', 'charizard'))
     assert.equal(board.listed[0]?.listingPrice, 80)
     assert.equal(board.listed[0]?.margin, 40)
+    assert.equal(board.listed[0]?.guidePrice, 72)
     assert.equal(board.listed[0]?.favorites, 3)
     assert.equal(board.listed[0]?.daysListed, 2)
     assert.equal(board.listed[0]?.daysOwned, 5)

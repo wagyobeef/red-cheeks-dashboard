@@ -26,6 +26,7 @@ const COLLECTION_QUERY = `
           title
           purchaseDate
           purchasePrice { amountInCents currency }
+          pricingInfo { guidePrice { amountInCents currency } }
           gradingInfo { certNumber }
           custodyInfo {
             __typename

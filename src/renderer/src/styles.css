@@ -548,8 +548,8 @@ button.secondary:disabled {
 }
 
 .bid-section.sell-listed {
-  grid-template-columns: minmax(220px, 1.7fr) 120px 100px 100px 96px 88px 96px 110px;
-  min-width: 1040px;
+  grid-template-columns: minmax(220px, 1.7fr) 120px 100px 100px 100px 96px 88px 96px 110px;
+  min-width: 1152px;
 }
 
 .bid-section.sell-pending {

@@ -35,6 +35,7 @@ Cards that are currently listed on the Fanatics Marketplace. For each card, we w
 
 - Item name
 - Certification ID
+- Guide Price
 - Purchase price
 - Listing price
 - Margin: difference between listing price and purchase price

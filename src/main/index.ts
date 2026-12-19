@@ -20,6 +20,7 @@ import { clearEbayConnection, getEbayConnectionState, saveEbayConnection } from 
 import { refreshPsaLike } from './psaLikes'
 import { isPsaEbayUrl, type PsaSellingSnapshot } from '../shared/psaSelling'
 import {
+  createEbaySnipe,
   deleteEbaySnipe,
   ebayAuctionsBoard,
   getGixenConnectionState,
@@ -328,6 +329,14 @@ function registerIpc(): void {
       return await updateEbaySnipe(input)
     } catch (error) {
       return { status: 'error' as const, message: userMessage(error, 'That snipe could not be updated.') }
+    }
+  })
+
+  ipcMain.handle('gixen:create', async (_event, input: unknown) => {
+    try {
+      return await createEbaySnipe(input)
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'That watchlist item could not be scheduled.') }
     }
   })
 

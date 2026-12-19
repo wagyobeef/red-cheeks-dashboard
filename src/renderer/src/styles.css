@@ -651,6 +651,69 @@ button.secondary:disabled {
   min-width: 980px;
 }
 
+.bid-section.ebay-watchlist {
+  grid-template-columns: minmax(220px, 1.4fr) 88px 110px 100px max-content;
+  min-width: 820px;
+}
+
+.bid-section.ebay-watchlist .bid-seller {
+  text-transform: none;
+  word-break: break-word;
+}
+
+.bid-section.ebay-watchlist .bid-remaining {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bid-section.ebay-watchlist .bid-title {
+  -webkit-line-clamp: 3;
+}
+
+.bid-section.ebay-watchlist .bid-figure {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bid-section.ebay-watchlist .bid-row:not(.bid-head) {
+  cursor: default;
+}
+
+.bid-section.ebay-watchlist .bid-name {
+  cursor: pointer;
+}
+
+.bid-section.ebay-watchlist .ebay-snipe-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.bid-section.ebay-watchlist .ebay-snipe-actions input {
+  width: 120px;
+  min-width: 120px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  border-radius: 6px;
+}
+
+.bid-section.ebay-watchlist .ebay-snipe-actions input::placeholder {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.55;
+}
+
+.bid-section.ebay-watchlist .ebay-snipe-button {
+  padding: 5px 9px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  border-radius: 6px;
+}
+
 .bid-section.ebay-snipes .bid-seller {
   text-transform: none;
   word-break: break-word;

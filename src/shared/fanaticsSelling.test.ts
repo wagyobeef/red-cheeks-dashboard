@@ -9,6 +9,7 @@ import {
   parseSaleOrdersPage,
   pendingPayment,
   salePriceDollars,
+  twoMonthsAgoDay,
   type SoldRecord,
   type VaultCard
 } from './fanaticsSelling'
@@ -254,5 +255,25 @@ describe('fanatics selling', () => {
   it('stays empty when the vault and sold tab have nothing pending', () => {
     const board = buildSellingBoard([], [sale({ invoiceStatus: 'INVOICE_STATUS_PAID_IN_FULL', payoutStatus: 'PAYOUT_STATUS_PAYMENT_RELEASED' })], NOW)
     assert.deepEqual(board, { status: 'empty', message: 'No cards in your Fanatics vault.' })
+  })
+
+  it('keeps pending sales from the last two months only', () => {
+    const today = calendarDay('2026-10-25')!
+    assert.equal(twoMonthsAgoDay(today), calendarDay('2026-08-25'))
+    const board = buildSellingBoard(
+      [card({ buyNow: null, auction: null })],
+      [
+        sale({ listingId: 'recent', name: 'Recent sale', soldDay: calendarDay('2026-09-01'), salePrice: 40 }),
+        sale({ listingId: 'old', name: 'Old sale', soldDay: calendarDay('2026-03-04'), salePrice: 6150 })
+      ],
+      NOW
+    )
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    assert.deepEqual(
+      board.pending.map((item) => item.name),
+      ['Recent sale']
+    )
+    assert.equal(board.pendingSalesTotal, 40)
   })
 })

@@ -204,6 +204,17 @@ function daysBetween(start: number | null, end: number | null): number | null {
   return end - start
 }
 
+/** Calendar day two months before `today` (day index). */
+export function twoMonthsAgoDay(today: number): number {
+  const date = new Date(today * 86_400_000)
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 2, date.getUTCDate()) / 86_400_000
+}
+
+function soldWithinLastTwoMonths(soldDay: number | null, today: number | null): boolean {
+  if (soldDay === null || today === null) return true
+  return soldDay >= twoMonthsAgoDay(today)
+}
+
 function whole(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
   return Math.round(value)
@@ -388,6 +399,7 @@ export function buildSellingBoard(
     if (!sale.salePrice || seenSales.has(sale.listingId)) continue
     const payment = pendingPayment(sale.invoiceStatus, sale.payoutStatus)
     if (!payment) continue
+    if (!soldWithinLastTwoMonths(sale.soldDay, today)) continue
     seenSales.add(sale.listingId)
     const card = matchCard(sale, cards)
     if (card) pendingCardIds.add(card.id)

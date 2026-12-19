@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   applyGixenEndTimes,
   buildEbayAuctionsBoard,
+  buildGixenCreatePayload,
   buildGixenUpdatePayload,
   formatRemainingTime,
   isCompetitiveSnipe,
@@ -10,6 +11,8 @@ import {
   looksLoggedIntoGixen,
   normalizeGixenStatus,
   parseEbaySnipeUpdate,
+  parseEbayTimeLeft,
+  parseGetMyeBayBuyingWatchList,
   parseGixenApiEndTimes,
   parseGixenForms,
   parseGixenSnipes,
@@ -215,6 +218,101 @@ Log Out
     assert.equal(board.winningTotal, 326)
     assert.equal(board.snipes[0]?.id, '900157783742')
     assert.equal(board.snipes[1]?.id, '117563736515')
+    assert.deepEqual(board.watchlist, [])
+  })
+
+  it('keeps watchlist items that are not already sniped', () => {
+    const snipes = parseGixenSnipes(SNIPE_LIST_HOME)
+    const board = buildEbayAuctionsBoard(snipes, [
+      {
+        id: '117563736515',
+        name: 'already sniped',
+        seller: 'psa',
+        ebayUrl: 'https://www.ebay.com/itm/117563736515',
+        currentBid: 100,
+        remainingSeconds: 10,
+        remainingLabel: '10 s',
+        endsAt: null,
+        listingType: 'Chinese'
+      },
+      {
+        id: '555555555555',
+        name: 'watch only',
+        seller: 'psa',
+        ebayUrl: 'https://www.ebay.com/itm/555555555555',
+        currentBid: 50,
+        remainingSeconds: 20,
+        remainingLabel: '20 s',
+        endsAt: null,
+        listingType: 'Chinese'
+      }
+    ])
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    assert.equal(board.watchlist.length, 1)
+    assert.equal(board.watchlist[0]?.id, '555555555555')
+  })
+
+  it('parses Trading GetMyeBayBuying watchlist XML', () => {
+    assert.deepEqual(parseEbayTimeLeft('P0DT1H2M3S'), {
+      seconds: 1 * 3_600 + 2 * 60 + 3,
+      label: '1 h, 2 m, 3 s'
+    })
+    const items = parseGetMyeBayBuyingWatchList(`
+      <Ack>Success</Ack>
+      <WatchList>
+        <ItemArray>
+          <Item>
+            <ItemID>111111111111</ItemID>
+            <Title>Auction Card</Title>
+            <ListingType>Chinese</ListingType>
+            <TimeLeft>P0DT0H5M0S</TimeLeft>
+            <Seller><UserID>psa</UserID></Seller>
+            <SellingStatus><CurrentPrice currencyID="USD">12.50</CurrentPrice></SellingStatus>
+            <ListingDetails><EndTime>2030-01-01T00:00:00.000Z</EndTime></ListingDetails>
+          </Item>
+          <Item>
+            <ItemID>222222222222</ItemID>
+            <Title>Buy It Now Only</Title>
+            <ListingType>FixedPriceItem</ListingType>
+            <TimeLeft>P1DT0H0M0S</TimeLeft>
+          </Item>
+        </ItemArray>
+      </WatchList>
+    `)
+    assert.equal(items.length, 1)
+    assert.equal(items[0]?.id, '111111111111')
+    assert.equal(items[0]?.name, 'Auction Card')
+    assert.equal(items[0]?.seller, 'psa')
+    assert.equal(items[0]?.currentBid, 12.5)
+    assert.equal(items[0]?.remainingSeconds, 5 * 60)
+  })
+
+  it('drops ended auctions from the watchlist', () => {
+    const items = parseGetMyeBayBuyingWatchList(
+      `
+      <Ack>Success</Ack>
+      <WatchList>
+        <Item>
+          <ItemID>111111111111</ItemID>
+          <Title>Still live</Title>
+          <ListingType>Auction</ListingType>
+          <TimeLeft>PT12M0S</TimeLeft>
+          <ListingDetails><EndTime>2030-01-01T00:00:00.000Z</EndTime></ListingDetails>
+        </Item>
+        <Item>
+          <ItemID>333333333333</ItemID>
+          <Title>Already ended</Title>
+          <ListingType>Auction</ListingType>
+          <TimeLeft>PT0S</TimeLeft>
+          <ListingDetails><EndTime>2020-01-01T00:00:00.000Z</EndTime></ListingDetails>
+        </Item>
+      </WatchList>
+    `,
+      Date.parse('2026-12-18T00:00:00.000Z')
+    )
+    assert.equal(items.length, 1)
+    assert.equal(items[0]?.id, '111111111111')
   })
 
   it('builds the Gixen modify payload', () => {
@@ -228,6 +326,14 @@ Log Out
       username: 'grant',
       dbidid: 'db-1',
       ismodified: '1'
+    })
+    assert.deepEqual(buildGixenCreatePayload({ id: '555555555555', scheduledBid: 40, username: 'grant' }), {
+      newitemid: '555555555555',
+      newmaxbid: '40.00',
+      newsnipegroup: '0',
+      newbidoffset: '6',
+      newbidoffsetmirror: '6',
+      username: 'grant'
     })
   })
 

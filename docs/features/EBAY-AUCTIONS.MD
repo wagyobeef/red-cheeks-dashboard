@@ -30,3 +30,18 @@ We want to show a view of the scheduled bids on Gixen.com. This can be found in 
 Scheduled bids should be sorted, from ending soonest to latest.
 
 At the end of each row, there should be an input, where a user can input a new scheduled bid and an update button. There should also be a delete button to cancel the scheduled bid. Both of these actions should reflect on the user's bids on Gixen.com.
+
+## Watchlist
+
+Using the eBay API, we will display the items currently active on the user's eBay auction watchlist. For each item, we want the following information:
+
+1. Item name (clicking it should bring the user to the eBay listing)
+2. Seller
+3. Remaining Time (time until auction closes)
+4. Current bid (current price of the auction)
+
+Items should be sorted, from ending soonest to latest.
+
+At the end of each row, there should be an input, where a user can input a new scheduled bid and an update button. This action will use the item's id to schedule a bid on Gixen.com.
+
+An item should only appear on one of the two lists. If a bid is already scheduled for the item, it should appear in the Bidding List. Otherwise, it will show up in the Watchlist.

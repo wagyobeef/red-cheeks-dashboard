@@ -4,7 +4,8 @@ import {
   formatRemainingTime,
   parseScheduledBid,
   type EbayAuctionsSnapshot,
-  type EbaySnipe
+  type EbaySnipe,
+  type EbayWatchItem
 } from '../../shared/ebayAuctions'
 
 type Banner = { text: string; tone: 'info' | 'error' }
@@ -86,7 +87,10 @@ export function ebayAuctionsPanel(): HTMLElement {
   }
 
   stack.append(overviewCard())
-  if (snapshot.status === 'ready') stack.append(listCard(snapshot.snipes))
+  if (snapshot.status === 'ready') {
+    stack.append(listCard(snapshot.snipes))
+    stack.append(watchlistCard(snapshot.watchlist, snapshot.ebaySignedIn, snapshot.watchlistMessage))
+  }
   if (banner) stack.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
   return stack
 }
@@ -320,6 +324,95 @@ function snipeRow(item: EbaySnipe): HTMLElement {
   return row
 }
 
+function watchlistCard(
+  items: EbayWatchItem[],
+  ebaySignedIn: boolean,
+  watchlistMessage: string | null
+): HTMLElement {
+  const card = el('section', 'card wide')
+  card.append(el('h2', undefined, 'Watchlist'))
+  if (!ebaySignedIn || items.length === 0) {
+    card.append(
+      el(
+        'p',
+        'note bid-note',
+        watchlistMessage ||
+          (ebaySignedIn
+            ? 'No active auction items on your eBay watchlist (or all are already scheduled).'
+            : 'Sign in to the eBay API under PSA Selling to load your watchlist.')
+      )
+    )
+    return card
+  }
+
+  card.append(
+    el(
+      'p',
+      'note bid-note',
+      `${formatCount(items.length)} ${items.length === 1 ? 'item' : 'items'} · ending soonest first · not already sniped`
+    )
+  )
+  if (watchlistMessage) card.append(el('p', 'note', watchlistMessage))
+
+  const list = el('div', 'bid-list')
+  const block = el('section', 'bid-section ebay-watchlist')
+  const head = el('div', 'bid-row bid-head')
+  for (const label of ['Item', 'Seller', 'Remaining', 'Current', '']) {
+    head.append(el('span', undefined, label))
+  }
+  block.append(head)
+  for (const item of items) block.append(watchRow(item))
+  list.append(block)
+  card.append(list)
+  return card
+}
+
+function watchRow(item: EbayWatchItem): HTMLElement {
+  const row = el('div', 'bid-row')
+  const itemCell = el('div', 'bid-item')
+  const name = el('button', 'bid-name')
+  name.type = 'button'
+  const title = el('span', 'bid-title', item.name)
+  name.append(title)
+  name.addEventListener('mouseenter', () => showTitleTip(name, item.name))
+  name.addEventListener('mouseleave', hideTitleTip)
+  name.addEventListener('click', () => {
+    void openListing(item.ebayUrl)
+  })
+  itemCell.append(name)
+
+  const seller = el('div', 'bid-money')
+  seller.append(el('span', 'bid-figure bid-seller', item.seller ?? '—'))
+
+  const remaining = el('div', 'bid-money')
+  remaining.append(
+    el('span', 'bid-figure bid-remaining', formatRemainingTime(item.remainingSeconds, item.remainingLabel))
+  )
+
+  const current = el('div', 'bid-money')
+  current.append(el('span', 'bid-figure', money(item.currentBid)))
+
+  const actions = el('div', 'bid-row-actions ebay-snipe-actions')
+  const input = el('input')
+  input.type = 'text'
+  input.inputMode = 'decimal'
+  input.placeholder = 'Bid'
+  input.autocomplete = 'off'
+  input.disabled = busy !== null || pendingIds.has(item.id)
+  input.value = ''
+
+  const schedule = el('button', 'ebay-snipe-button', 'Schedule')
+  schedule.type = 'button'
+  schedule.disabled = busy !== null || pendingIds.has(item.id)
+  schedule.addEventListener('click', () => {
+    void scheduleSnipe(item.id, input.value)
+  })
+
+  actions.append(input, schedule)
+  row.append(itemCell, seller, remaining, current, actions)
+  return row
+}
+
 async function openListing(url: string): Promise<void> {
   if (!window.redCheeks?.openEbayAuctionListing) return
   const result = await window.redCheeks.openEbayAuctionListing(url)
@@ -358,6 +451,25 @@ async function deleteSnipe(id: string): Promise<void> {
   snapshot = next
   if (next.status === 'error') banner = { text: next.message, tone: 'error' }
   else banner = { text: 'Snipe deleted on Gixen.', tone: 'info' }
+  requestRender()
+}
+
+async function scheduleSnipe(id: string, raw: string): Promise<void> {
+  if (!window.redCheeks?.createEbaySnipe) return
+  const scheduledBid = parseScheduledBid(raw)
+  if (scheduledBid === null) {
+    banner = { text: 'Enter a scheduled bid greater than 0.', tone: 'error' }
+    requestRender()
+    return
+  }
+  pendingIds.add(id)
+  banner = null
+  requestRender()
+  const next = await window.redCheeks.createEbaySnipe({ id, scheduledBid })
+  pendingIds.delete(id)
+  snapshot = next
+  if (next.status === 'error') banner = { text: next.message, tone: 'error' }
+  else banner = { text: 'Snipe scheduled on Gixen.', tone: 'info' }
   requestRender()
 }
 

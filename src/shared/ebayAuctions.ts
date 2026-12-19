@@ -21,6 +21,18 @@ export type EbaySnipe = {
   deleteFields: Record<string, string>
 }
 
+export type EbayWatchItem = {
+  id: string
+  name: string
+  seller: string | null
+  ebayUrl: string
+  currentBid: number | null
+  remainingSeconds: number | null
+  remainingLabel: string | null
+  endsAt: number | null
+  listingType: string | null
+}
+
 export type EbayAuctionsSnapshot =
   | { status: 'signed-out' }
   | { status: 'empty'; message: string }
@@ -30,6 +42,9 @@ export type EbayAuctionsSnapshot =
       winningCount: number
       winningTotal: number
       snipes: EbaySnipe[]
+      watchlist: EbayWatchItem[]
+      ebaySignedIn: boolean
+      watchlistMessage: string | null
     }
 
 export type ParsedGixenForm = {
@@ -226,6 +241,7 @@ function decodeEntities(text: string): string {
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
+    .replace(/&apos;/gi, "'")
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -645,24 +661,53 @@ export function parseGixenSnipes(html: string): EbaySnipe[] {
   return snipes
 }
 
-export function buildEbayAuctionsBoard(snipes: EbaySnipe[]): EbayAuctionsSnapshot {
+function sortByEndingSoonest<T extends { remainingSeconds: number | null; endsAt?: number | null }>(
+  items: T[],
+  tieBreak?: (a: T, b: T) => number
+): T[] {
+  return items.slice().sort((a, b) => {
+    const aSec =
+      a.remainingSeconds ??
+      (a.endsAt != null ? Math.max(0, Math.floor((a.endsAt - Date.now()) / 1000)) : Number.POSITIVE_INFINITY)
+    const bSec =
+      b.remainingSeconds ??
+      (b.endsAt != null ? Math.max(0, Math.floor((b.endsAt - Date.now()) / 1000)) : Number.POSITIVE_INFINITY)
+    if (aSec !== bSec) return aSec - bSec
+    return tieBreak ? tieBreak(a, b) : 0
+  })
+}
+
+export function buildEbayAuctionsBoard(
+  snipes: EbaySnipe[],
+  watchlist: EbayWatchItem[] = [],
+  options: { ebaySignedIn?: boolean; watchlistMessage?: string | null } = {}
+): EbayAuctionsSnapshot {
   const active = snipes.filter((snipe) => snipe.status === 'active' || snipe.status === 'unknown')
-  if (active.length === 0 && snipes.length === 0) {
+  const listed = sortByEndingSoonest(active.length > 0 ? active : snipes, (a, b) => b.scheduledBid - a.scheduledBid)
+  const snipeIds = new Set(listed.map((snipe) => snipe.id))
+  const now = Date.now()
+  const watches = sortByEndingSoonest(
+    watchlist.filter((item) => {
+      if (snipeIds.has(item.id)) return false
+      if (item.remainingSeconds !== null && item.remainingSeconds <= 0) return false
+      if (item.endsAt !== null && item.endsAt <= now) return false
+      return true
+    })
+  )
+
+  if (listed.length === 0 && watches.length === 0 && snipes.length === 0) {
     return { status: 'empty', message: 'No scheduled snipes on Gixen.' }
   }
 
-  const listed = (active.length > 0 ? active : snipes).slice().sort((a, b) => {
-    const aSec = a.remainingSeconds ?? Number.POSITIVE_INFINITY
-    const bSec = b.remainingSeconds ?? Number.POSITIVE_INFINITY
-    if (aSec !== bSec) return aSec - bSec
-    return b.scheduledBid - a.scheduledBid
-  })
   const winning = listed.filter((snipe) => snipe.winning)
   return {
     status: 'ready',
     winningCount: winning.length,
     winningTotal: winning.reduce((sum, snipe) => sum + snipe.scheduledBid, 0),
-    snipes: listed
+    snipes: listed,
+    watchlist: watches,
+    ebaySignedIn: options.ebaySignedIn ?? false,
+    watchlistMessage: options.watchlistMessage ?? null
   }
 }
 
@@ -671,6 +716,16 @@ export function parseEbaySnipeUpdate(input: unknown): { id: string; scheduledBid
   const record = input as { id?: unknown; scheduledBid?: unknown }
   const id = typeof record.id === 'string' ? record.id.trim() : ''
   if (!/^\d{9,}$/.test(id)) throw new Error('That snipe could not be updated.')
+  const scheduledBid = parseScheduledBid(record.scheduledBid)
+  if (scheduledBid === null) throw new Error('Enter a scheduled bid greater than 0.')
+  return { id, scheduledBid }
+}
+
+export function parseEbaySnipeCreate(input: unknown): { id: string; scheduledBid: number } {
+  if (typeof input !== 'object' || input === null) throw new Error('Invalid snipe create.')
+  const record = input as { id?: unknown; scheduledBid?: unknown }
+  const id = typeof record.id === 'string' ? record.id.trim() : ''
+  if (!/^\d{9,}$/.test(id)) throw new Error('That watchlist item could not be scheduled.')
   const scheduledBid = parseScheduledBid(record.scheduledBid)
   if (scheduledBid === null) throw new Error('Enter a scheduled bid greater than 0.')
   return { id, scheduledBid }
@@ -695,4 +750,134 @@ export function buildGixenUpdatePayload(snipe: EbaySnipe, scheduledBid: number):
     dbidid: snipe.dbidid,
     ismodified: '1'
   }
+}
+
+export function buildGixenCreatePayload(input: {
+  id: string
+  scheduledBid: number
+  username: string
+  offset?: string
+  group?: string
+}): Record<string, string> {
+  const bid = input.scheduledBid.toFixed(2)
+  const offset = input.offset || '6'
+  return {
+    newitemid: input.id,
+    newmaxbid: bid,
+    newsnipegroup: input.group || '0',
+    newbidoffset: offset,
+    newbidoffsetmirror: offset,
+    username: input.username
+  }
+}
+
+export function buildGetMyeBayBuyingWatchListRequest(page = 1, entriesPerPage = 200): string {
+  const pageNumber = Math.max(1, Math.floor(page))
+  const perPage = Math.min(200, Math.max(1, Math.floor(entriesPerPage)))
+  return (
+    '<?xml version="1.0" encoding="utf-8"?>' +
+    '<GetMyeBayBuyingRequest xmlns="urn:ebay:apis:eBLBaseComponents">' +
+    '<ErrorLanguage>en_US</ErrorLanguage>' +
+    '<WarningLevel>High</WarningLevel>' +
+    '<WatchList>' +
+    '<Include>true</Include>' +
+    '<Sort>TimeLeft</Sort>' +
+    '<Pagination>' +
+    `<EntriesPerPage>${perPage}</EntriesPerPage>` +
+    `<PageNumber>${pageNumber}</PageNumber>` +
+    '</Pagination>' +
+    '</WatchList>' +
+    '</GetMyeBayBuyingRequest>'
+  )
+}
+
+/** Parse ISO-8601 durations like P2DT3H4M5S from Trading TimeLeft. */
+export function parseEbayTimeLeft(raw: string | null | undefined): {
+  seconds: number | null
+  label: string | null
+} {
+  if (!raw) return { seconds: null, label: null }
+  const text = String(raw).trim().toUpperCase()
+  if (!text) return { seconds: null, label: null }
+  const match = text.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/)
+  if (!match) return { seconds: null, label: null }
+  const days = Number(match[1] ?? 0)
+  const hours = Number(match[2] ?? 0)
+  const minutes = Number(match[3] ?? 0)
+  const secs = Number(match[4] ?? 0)
+  const seconds = days * 86_400 + hours * 3_600 + minutes * 60 + secs
+  if (!Number.isFinite(seconds)) return { seconds: null, label: null }
+  return { seconds, label: formatRemainingTime(seconds, null) }
+}
+
+function xmlTag(block: string, tag: string): string | null {
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i'))
+  return match?.[1]?.trim() ?? null
+}
+
+function xmlAttrTag(block: string, tag: string): string | null {
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([^<]*)</${tag}>`, 'i'))
+  return match?.[1]?.trim() ?? null
+}
+
+const AUCTION_LISTING_TYPES = new Set(['chinese', 'auction'])
+
+export function parseGetMyeBayBuyingWatchList(xml: string, now = Date.now()): EbayWatchItem[] {
+  const ack = xmlTag(xml, 'Ack')?.toLowerCase()
+  if (ack === 'failure' || ack === 'partialfailure') {
+    const message =
+      xmlTag(xml, 'LongMessage') || xmlTag(xml, 'ShortMessage') || 'eBay GetMyeBayBuying failed.'
+    throw new Error(message)
+  }
+
+  const watchList = xmlTag(xml, 'WatchList') ?? ''
+  const items: EbayWatchItem[] = []
+  const itemRe = /<Item>([\s\S]*?)<\/Item>/gi
+  let itemMatch: RegExpExecArray | null
+  while ((itemMatch = itemRe.exec(watchList))) {
+    const block = itemMatch[1] ?? ''
+    const id = xmlAttrTag(block, 'ItemID')?.trim() ?? ''
+    if (!/^\d{9,}$/.test(id)) continue
+
+    const listingType = xmlAttrTag(block, 'ListingType')
+    if (listingType && !AUCTION_LISTING_TYPES.has(listingType.toLowerCase())) continue
+
+    const title = decodeEntities(xmlTag(block, 'Title') ?? '').replace(/\s+/g, ' ').trim()
+    const sellerBlock = xmlTag(block, 'Seller') ?? ''
+    const seller =
+      decodeEntities(xmlAttrTag(sellerBlock, 'UserID') ?? xmlAttrTag(block, 'SellerUserID') ?? '')
+        .replace(/\s+/g, ' ')
+        .trim() || null
+    const selling = xmlTag(block, 'SellingStatus') ?? ''
+    const currentBid = parseMoneyAmount(xmlAttrTag(selling, 'CurrentPrice') ?? xmlAttrTag(block, 'BuyItNowPrice'))
+    const endRaw = xmlAttrTag(xmlTag(block, 'ListingDetails') ?? '', 'EndTime') ?? xmlAttrTag(block, 'EndTime')
+    const endsAtMs = endRaw ? Date.parse(endRaw) : Number.NaN
+    const endsAt = Number.isFinite(endsAtMs) ? endsAtMs : null
+    const timeLeft = parseEbayTimeLeft(xmlAttrTag(block, 'TimeLeft'))
+    let remainingSeconds = timeLeft.seconds
+    if (remainingSeconds === null && endsAt !== null) {
+      remainingSeconds = Math.max(0, Math.floor((endsAt - now) / 1000))
+    }
+    const remainingLabel =
+      timeLeft.label ?? (remainingSeconds !== null ? formatRemainingTime(remainingSeconds, null) : null)
+
+    // Watchlist still returns ended auctions (TimeLeft PT0S). Keep only live ones.
+    const endedByTime = remainingSeconds !== null && remainingSeconds <= 0
+    const endedByClock = endsAt !== null && endsAt <= now
+    if (endedByTime || endedByClock) continue
+
+    items.push({
+      id,
+      name: title || `eBay item ${id}`,
+      seller,
+      ebayUrl: ebayItemUrl(id),
+      currentBid,
+      remainingSeconds,
+      remainingLabel,
+      endsAt,
+      listingType
+    })
+  }
+
+  return items
 }

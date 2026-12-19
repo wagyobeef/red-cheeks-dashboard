@@ -2,18 +2,22 @@ import { session, shell } from 'electron'
 import {
   applyGixenEndTimes,
   buildEbayAuctionsBoard,
+  buildGixenCreatePayload,
   buildGixenUpdatePayload,
   isEbayItemUrl,
   looksLoggedIntoGixen,
+  parseEbaySnipeCreate,
   parseEbaySnipeDelete,
   parseEbaySnipeUpdate,
   parseGixenApiEndTimes,
   parseGixenSnipes,
   type EbayAuctionsSnapshot,
-  type EbaySnipe
+  type EbaySnipe,
+  type EbayWatchItem
 } from '../shared/ebayAuctions'
 import type { LoadStep } from '../shared/fanatics'
 import { UserFacingError, logSafe } from './errors'
+import { loadEbayWatchListSafe } from './ebayTrading'
 import {
   clearGixenCredentials,
   getGixenConnectionState,
@@ -33,6 +37,11 @@ type Report = (step: LoadStep) => void
 const quiet: Report = () => {}
 
 let cache: EbaySnipe[] | null = null
+let watchCache: {
+  items: EbayWatchItem[]
+  ebaySignedIn: boolean
+  message: string | null
+} | null = null
 let loginPromise: Promise<string> | null = null
 
 function gixenSession() {
@@ -41,6 +50,7 @@ function gixenSession() {
 
 function clearCache(): void {
   cache = null
+  watchCache = null
 }
 
 function resolveGixenUrl(action: string): string {
@@ -174,8 +184,23 @@ async function loadSnipes(report: Report): Promise<EbaySnipe[]> {
   return finalizeSnipes(parseGixenSnipes(html), report)
 }
 
-function boardFrom(snipes: EbaySnipe[]): EbayAuctionsSnapshot {
-  return buildEbayAuctionsBoard(snipes)
+async function loadWatchlist(report: Report, refresh: boolean): Promise<{
+  items: EbayWatchItem[]
+  ebaySignedIn: boolean
+  message: string | null
+}> {
+  if (!refresh && watchCache) return watchCache
+  report({ id: 'watchlist', label: 'Loading your eBay watchlist' })
+  watchCache = await loadEbayWatchListSafe()
+  return watchCache
+}
+
+async function boardFrom(snipes: EbaySnipe[], report: Report = quiet, refreshWatch = false): Promise<EbayAuctionsSnapshot> {
+  const watch = await loadWatchlist(report, refreshWatch)
+  return buildEbayAuctionsBoard(snipes, watch.items, {
+    ebaySignedIn: watch.ebaySignedIn,
+    watchlistMessage: watch.message
+  })
 }
 
 export { hasStoredGixenSession, getGixenConnectionState }
@@ -185,7 +210,7 @@ export async function ebayAuctionsBoard(refresh: boolean, report: Report = quiet
   try {
     if (refresh || !cache) cache = await loadSnipes(report)
     report({ id: 'prepare', label: 'Preparing your snipes' })
-    return boardFrom(cache)
+    return await boardFrom(cache, report, refresh || !watchCache)
   } catch (error) {
     if (error instanceof UserFacingError && /username and password|Save your Gixen/i.test(error.message)) {
       clearCache()
@@ -218,10 +243,51 @@ export async function updateEbaySnipe(input: unknown): Promise<EbayAuctionsSnaps
     if (!confirmed || Math.abs(confirmed.scheduledBid - scheduledBid) > 0.009) {
       throw new UserFacingError('Gixen did not confirm the scheduled bid change.')
     }
-    return boardFrom(cache)
+    return await boardFrom(cache, quiet, false)
   }
   cache = await finalizeSnipes(next)
-  return boardFrom(cache)
+  return await boardFrom(cache, quiet, false)
+}
+
+export async function createEbaySnipe(input: unknown): Promise<EbayAuctionsSnapshot> {
+  const { id, scheduledBid } = parseEbaySnipeCreate(input)
+  if (!hasStoredGixenSession()) return { status: 'signed-out' }
+  const credentials = getGixenCredentials()
+  if (!credentials) throw new UserFacingError('Save your Gixen username and password first.')
+  if (!cache) cache = await loadSnipes(quiet)
+  if (cache.some((item) => item.id === id)) {
+    throw new UserFacingError('That item already has a scheduled snipe on Gixen.')
+  }
+
+  await ensureLoggedIn(quiet)
+  const html = await postForm(
+    'home_2.php',
+    buildGixenCreatePayload({
+      id,
+      scheduledBid,
+      username: credentials.username
+    })
+  )
+  if (!looksLoggedIntoGixen(html)) {
+    clearCache()
+    throw new UserFacingError('Sign in to Gixen again.')
+  }
+
+  let next = parseGixenSnipes(html)
+  let created = next.find((item) => item.id === id)
+  if (!created || Math.abs(created.scheduledBid - scheduledBid) > 0.009) {
+    cache = await loadSnipes(quiet)
+    created = cache.find((item) => item.id === id)
+    if (!created || Math.abs(created.scheduledBid - scheduledBid) > 0.009) {
+      throw new UserFacingError('Gixen did not confirm the scheduled snipe.')
+    }
+    watchCache = null
+    return await boardFrom(cache, quiet, true)
+  }
+
+  cache = await finalizeSnipes(preserveRemaining(cache, next))
+  watchCache = null
+  return await boardFrom(cache, quiet, true)
 }
 
 export async function deleteEbaySnipe(input: unknown): Promise<EbayAuctionsSnapshot> {
@@ -247,11 +313,11 @@ export async function deleteEbaySnipe(input: unknown): Promise<EbayAuctionsSnaps
     if (cache.some((item) => item.id === id)) {
       throw new UserFacingError('Gixen did not confirm the snipe deletion.')
     }
-    return boardFrom(cache)
+    return await boardFrom(cache, quiet, false)
   }
   // Drop by eBay item id and keep prior remaining times so sort order doesn't jump.
   cache = await finalizeSnipes(preserveRemaining(previous, parsed).filter((item) => item.id !== id))
-  return boardFrom(cache)
+  return await boardFrom(cache, quiet, false)
 }
 
 export async function openEbayListing(url: string): Promise<void> {
@@ -277,4 +343,4 @@ export async function signOutOfGixen(): Promise<void> {
   await gixenSession().clearStorageData().catch((error) => logSafe(error))
 }
 
-export { parseEbaySnipeUpdate, parseEbaySnipeDelete }
+export { parseEbaySnipeUpdate, parseEbaySnipeDelete, parseEbaySnipeCreate }

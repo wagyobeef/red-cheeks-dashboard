@@ -99,6 +99,8 @@ const api = {
   signOutOfGixen: (): Promise<ActionResult> => ipcRenderer.invoke('gixen:sign-out'),
   updateEbaySnipe: (input: { id: string; scheduledBid: number }): Promise<EbayAuctionsSnapshot> =>
     ipcRenderer.invoke('gixen:update', input),
+  createEbaySnipe: (input: { id: string; scheduledBid: number }): Promise<EbayAuctionsSnapshot> =>
+    ipcRenderer.invoke('gixen:create', input),
   deleteEbaySnipe: (input: { id: string }): Promise<EbayAuctionsSnapshot> => ipcRenderer.invoke('gixen:delete', input),
   openEbayAuctionListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('gixen:open', url),
   onEbayAuctionsProgress: (listener: (step: LoadStep) => void): (() => void) => {

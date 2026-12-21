@@ -14,6 +14,11 @@ export type PsaVaultItem = {
   certNumber?: string | null
   likesUpdatedAt?: number | null
   greenValue?: number | null
+  partnerOffer?: number | null
+  views24h?: number | null
+  totalWatchers?: number | null
+  watchers1d?: number | null
+  watchers7d?: number | null
   gradeValue?: string | null
   specId?: number | null
   certIssuer?: number | null
@@ -38,6 +43,11 @@ export type PsaVaultedCard = {
   listingPrice: number | null
   projectedPayout: number | null
   margin: number | null
+  views24h: number | null
+  totalWatchers: number | null
+  watchers1d: number | null
+  watchers7d: number | null
+  partnerOffer: number | null
   likes: number | null
   vaultedDay: number | null
   daysVaulted: number | null
@@ -75,6 +85,10 @@ export type PsaSellingSnapshot =
       cardCount: number
       pendingSalesTotal: number
       likesUpdatedAt: number | null
+      compsRequestsThisMonth: number
+      compsUpdatedAt: number | null
+      compsApiKeySaved: boolean
+      compsError: string | null
       vaulted: PsaVaultedCard[]
       inbound: PsaInboundCard[]
       pending: PsaPendingSale[]
@@ -531,7 +545,12 @@ export function buildPsaSellingBoard(
         ebayItemId: item.ebayItemId ?? existing.ebayItemId ?? null,
         certNumber: existing.certNumber ?? item.certNumber ?? null,
         likesUpdatedAt: item.likesUpdatedAt ?? existing.likesUpdatedAt ?? null,
-        greenValue: existing.greenValue ?? item.greenValue ?? null
+        greenValue: existing.greenValue ?? item.greenValue ?? null,
+        partnerOffer: existing.partnerOffer ?? item.partnerOffer ?? null,
+        views24h: existing.views24h ?? item.views24h ?? null,
+        totalWatchers: existing.totalWatchers ?? item.totalWatchers ?? null,
+        watchers1d: existing.watchers1d ?? item.watchers1d ?? null,
+        watchers7d: existing.watchers7d ?? item.watchers7d ?? null
       })
     } else {
       byId.set(item.id, {
@@ -572,7 +591,14 @@ export function buildPsaSellingBoard(
       listingPrice,
       projectedPayout,
       margin,
-      likes: card.likes,
+      views24h: finiteCount(card.listed ? card.views24h : null),
+      totalWatchers: finiteCount(card.listed ? card.totalWatchers : null),
+      watchers1d: finiteCount(card.listed ? card.watchers1d : null),
+      watchers7d: finiteCount(card.listed ? card.watchers7d : null),
+      partnerOffer:
+        typeof card.partnerOffer === 'number' && Number.isFinite(card.partnerOffer) ? card.partnerOffer : null,
+      // Likes are the listing's watcher count, now read from Comps API.
+      likes: card.listed ? finiteCount(card.totalWatchers) : null,
       vaultedDay: card.vaultedDay,
       daysVaulted: daysBetween(card.vaultedDay, today),
       listed: card.listed,
@@ -662,10 +688,18 @@ export function buildPsaSellingBoard(
     cardCount: rows.length,
     pendingSalesTotal,
     likesUpdatedAt,
+    compsRequestsThisMonth: 0,
+    compsUpdatedAt: null,
+    compsApiKeySaved: false,
+    compsError: null,
     vaulted: rows,
     inbound: inboundRows,
     pending: pendingRows
   }
+}
+
+function finiteCount(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null
 }
 
 export function parsePurchasePrice(value: unknown): number | null {

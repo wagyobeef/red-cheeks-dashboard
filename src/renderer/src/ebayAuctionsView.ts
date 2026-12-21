@@ -9,13 +9,21 @@ import {
 } from '../../shared/ebayAuctions'
 
 type Banner = { text: string; tone: 'info' | 'error' }
-type Busy = 'load' | 'sign-in' | 'sign-out' | 'save' | null
+type Busy = 'load' | 'sign-in' | 'sign-out' | 'save' | 'ebay' | null
 type GixenConnection = { username: string; hasPassword: boolean; signedIn: boolean }
+type EbayConnection = {
+  clientId: string
+  hasClientSecret: boolean
+  ruName: string
+  signedIn: boolean
+  callbackUrl: string
+}
 
 let requestRender = (): void => {}
 let titleTip: HTMLElement | null = null
 let snapshot: EbayAuctionsSnapshot | null = null
 let gixenConnection: GixenConnection | null = null
+let ebayConnection: EbayConnection | null = null
 let busy: Busy = null
 let banner: Banner | null = null
 let steps: LoadStep[] = []
@@ -83,6 +91,7 @@ export function ebayAuctionsPanel(): HTMLElement {
 
   if (snapshot.status === 'signed-out' || snapshot.status === 'error') {
     stack.append(signInCard(snapshot.status === 'error' ? snapshot.message : null))
+    stack.append(ebayApiCard())
     return stack
   }
 
@@ -91,6 +100,7 @@ export function ebayAuctionsPanel(): HTMLElement {
     stack.append(listCard(snapshot.snipes))
     stack.append(watchlistCard(snapshot.watchlist, snapshot.ebaySignedIn, snapshot.watchlistMessage))
   }
+  stack.append(ebayApiCard())
   if (banner) stack.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
   return stack
 }
@@ -348,7 +358,7 @@ function watchlistCard(
         watchlistMessage ||
           (ebaySignedIn
             ? 'No active auction items on your eBay watchlist (or all are already scheduled).'
-            : 'Sign in to the eBay API under PSA Selling to load your watchlist.')
+            : 'Sign in to the eBay API below to load your watchlist.')
       )
     )
     return card
@@ -562,13 +572,139 @@ async function signOutOfGixen(): Promise<void> {
   requestRender()
 }
 
+function ebayApiCard(): HTMLElement {
+  const card = el('section', 'card')
+  card.append(el('h2', undefined, 'eBay API'))
+  card.append(
+    el(
+      'p',
+      'note',
+      'The watchlist uses the eBay API. Credentials are encrypted on this Mac.'
+    )
+  )
+
+  const clientId = el('input')
+  clientId.id = 'ebay-client-id'
+  clientId.type = 'text'
+  clientId.autocomplete = 'off'
+  clientId.value = ebayConnection?.clientId ?? ''
+  clientId.placeholder = 'App ID (Client ID)'
+
+  const clientSecret = el('input')
+  clientSecret.id = 'ebay-client-secret'
+  clientSecret.type = 'password'
+  clientSecret.autocomplete = 'off'
+  clientSecret.placeholder = ebayConnection?.hasClientSecret ? 'Cert ID saved — enter to replace' : 'Cert ID (Client Secret)'
+
+  const ruName = el('input')
+  ruName.id = 'ebay-ru-name'
+  ruName.type = 'text'
+  ruName.autocomplete = 'off'
+  ruName.value = ebayConnection?.ruName ?? ''
+  ruName.placeholder = 'RuName'
+
+  for (const [labelText, input] of [
+    ['App ID', clientId],
+    ['Cert ID', clientSecret],
+    ['RuName', ruName]
+  ] as const) {
+    const label = el('label', 'ebay-field')
+    label.append(labelText, input)
+    card.append(label)
+  }
+
+  if (ebayConnection?.callbackUrl) {
+    card.append(el('p', 'note', `Auth Accepted URL: ${ebayConnection.callbackUrl}`))
+  }
+
+  const actions = el('div', 'ebay-actions')
+  const save = el('button', 'secondary', 'Save credentials')
+  save.type = 'button'
+  save.disabled = busy !== null
+  save.addEventListener('click', () => {
+    void saveEbaySettings(clientId.value, clientSecret.value, ruName.value)
+  })
+  actions.append(save)
+
+  if (ebayConnection?.signedIn) {
+    const signOutEbay = el('button', 'secondary', 'Sign out of eBay API')
+    signOutEbay.type = 'button'
+    signOutEbay.disabled = busy !== null
+    signOutEbay.addEventListener('click', () => {
+      void signOutEbayApi()
+    })
+    actions.append(signOutEbay)
+    card.append(el('p', 'note', 'Signed in to the eBay API.'))
+  } else {
+    const signInEbay = el('button', 'primary', 'Sign in to eBay API')
+    signInEbay.type = 'button'
+    signInEbay.disabled = busy !== null
+    signInEbay.addEventListener('click', () => {
+      void signInEbayApi()
+    })
+    actions.append(signInEbay)
+  }
+  card.append(actions)
+  return card
+}
+
+async function refreshEbayConnection(): Promise<void> {
+  if (!window.redCheeks?.getEbayConnection) {
+    ebayConnection = null
+    return
+  }
+  ebayConnection = await window.redCheeks.getEbayConnection()
+}
+
+async function saveEbaySettings(clientId: string, clientSecret: string, ruName: string): Promise<void> {
+  if (!window.redCheeks) return
+  busy = 'ebay'
+  banner = null
+  requestRender()
+  const result = await window.redCheeks.saveEbayConnection({ clientId, clientSecret, ruName })
+  await refreshEbayConnection()
+  busy = null
+  banner = result.ok
+    ? { text: 'eBay API credentials saved.', tone: 'info' }
+    : { text: result.message, tone: 'error' }
+  requestRender()
+}
+
+async function signInEbayApi(): Promise<void> {
+  if (!window.redCheeks) return
+  busy = 'ebay'
+  banner = null
+  requestRender()
+  const result = await window.redCheeks.signInToEbay()
+  await refreshEbayConnection()
+  busy = null
+  banner = result.ok
+    ? { text: 'Signed in to the eBay API.', tone: 'info' }
+    : { text: result.message, tone: 'error' }
+  await loadEbayAuctions(true)
+}
+
+async function signOutEbayApi(): Promise<void> {
+  if (!window.redCheeks) return
+  busy = 'ebay'
+  banner = null
+  requestRender()
+  const result = await window.redCheeks.signOutOfEbay()
+  await refreshEbayConnection()
+  busy = null
+  banner = result.ok
+    ? { text: 'Signed out of the eBay API.', tone: 'info' }
+    : { text: result.message, tone: 'error' }
+  await loadEbayAuctions(true)
+}
+
 export async function loadEbayAuctions(refresh: boolean): Promise<void> {
   if (!window.redCheeks?.getEbayAuctionsBoard) {
     snapshot = { status: 'error', message: 'Open the Red Cheeks app to load eBay auctions.' }
     requestRender()
     return
   }
-  await refreshGixenConnection()
+  await Promise.all([refreshGixenConnection(), refreshEbayConnection()])
   busy = 'load'
   banner = null
   steps = []

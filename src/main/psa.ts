@@ -12,11 +12,16 @@ import {
 import { closeSignedInChrome, openSignedInChrome, type ChromeCookie, type SignedInSite } from './fanaticsChrome'
 import { UserFacingError, logSafe } from './errors'
 import { recordInventoryFromPsa } from './inventoryRecord'
-import { setPsaLikesListener, startPsaLikesScheduler, stopPsaLikesScheduler, syncPsaLikesQueue } from './psaLikes'
 import { fetchPsaCollection } from './psaTrpc'
+import { compsRefreshError, refreshCompsListings } from './compsApi'
+import {
+  hasCompsApiKey,
+  readCompsListings,
+  readCompsRefreshedAt,
+  readCompsRequestsThisMonth
+} from './compsStore'
 import {
   clearStoredPsaTokens,
-  readPsaLikes,
   readPsaNotes,
   readPsaVaultedDays,
   readStoredPsaTokens,
@@ -48,7 +53,7 @@ const quiet: Report = () => {}
 let cache: Cache | null = null
 let signInPromise: Promise<void> | null = null
 let signInWindow: BrowserWindow | null = null
-let likesListener: ((snapshot: PsaSellingSnapshot) => void) | null = null
+let compsListener: ((snapshot: PsaSellingSnapshot) => void) | null = null
 
 function psaSession() {
   return session.fromPartition(PARTITION)
@@ -153,44 +158,42 @@ async function ensureSessionCookies(): Promise<{ accessToken: string; refreshTok
   return { accessToken, refreshToken }
 }
 
-function withCachedLikes(items: CacheItem[]): PsaVaultItem[] {
-  const likes = readPsaLikes()
+function withCachedComps(items: CacheItem[]): PsaVaultItem[] {
+  const listings = readCompsListings()
   const vaultedDays = readPsaVaultedDays()
   return items.map((item) => {
-    const cached = likes[item.id]
+    const ebayItemId = item.listed ? (item.ebayItemId ?? null) : null
+    const cached = ebayItemId ? listings[ebayItemId] : undefined
     return {
       id: item.id,
       name: item.name,
       url: psaCardUrl(item.id),
       listingPrice: item.listingPrice,
-      likes: item.listed ? (cached?.likes ?? null) : null,
+      likes: item.listed ? (cached?.totalWatchers ?? null) : null,
       vaultedDay: item.vaultedDay ?? vaultedDays[item.id] ?? null,
       listed: item.listed,
-      // Never fall back to a cached eBay id — a relist must not keep scraping the old listing.
-      ebayItemId: item.listed ? (item.ebayItemId ?? null) : null,
+      // Never fall back to a cached eBay id — a relist must not keep metrics from the old listing.
+      ebayItemId,
       certNumber: item.certNumber || null,
-      likesUpdatedAt: item.listed && cached?.updatedAt && cached.updatedAt > 0 ? cached.updatedAt : null,
-      greenValue: item.greenValue ?? null
+      likesUpdatedAt: cached?.updatedAt && cached.updatedAt > 0 ? cached.updatedAt : null,
+      greenValue: item.greenValue ?? null,
+      partnerOffer: item.partnerOffer ?? null,
+      views24h: cached?.views24h ?? null,
+      totalWatchers: cached?.totalWatchers ?? null,
+      watchers1d: cached?.watchers1d ?? null,
+      watchers7d: cached?.watchers7d ?? null
     }
   })
 }
 
-function latestLikesUpdatedAt(): number | null {
-  let latest = 0
-  for (const entry of Object.values(readPsaLikes())) {
-    if (entry.updatedAt > latest) latest = entry.updatedAt
-  }
-  return latest > 0 ? latest : null
-}
-
 function boardFrom(cacheData: Cache): PsaSellingSnapshot {
-  return buildPsaSellingBoard(
-    withCachedLikes(cacheData.vaulted),
-    withCachedLikes(cacheData.listed),
+  const board = buildPsaSellingBoard(
+    withCachedComps(cacheData.vaulted),
+    withCachedComps(cacheData.listed),
     cacheData.sold,
     readPsaNotes(),
     Date.now(),
-    latestLikesUpdatedAt(),
+    readCompsRefreshedAt(),
     cacheData.inbound.map((item) => ({
       id: item.id,
       name: item.name,
@@ -203,11 +206,45 @@ function boardFrom(cacheData: Cache): PsaSellingSnapshot {
       certNumber: item.certNumber || null
     }))
   )
+  if (board.status !== 'ready') return board
+  return {
+    ...board,
+    compsRequestsThisMonth: readCompsRequestsThisMonth(),
+    compsUpdatedAt: readCompsRefreshedAt(),
+    compsApiKeySaved: hasCompsApiKey(),
+    compsError: compsRefreshError()
+  }
 }
 
-function publishLikesUpdate(): void {
-  if (!cache || !likesListener) return
-  likesListener(boardFrom(cache))
+function publishCompsUpdate(): void {
+  if (!cache || !compsListener) return
+  compsListener(boardFrom(cache))
+}
+
+function listedEbayIds(cacheData: Cache): string[] {
+  return cacheData.listed
+    .filter((item) => item.listed && item.ebayItemId)
+    .map((item) => String(item.ebayItemId))
+}
+
+async function refreshDueComps(cacheData: Cache): Promise<void> {
+  await refreshCompsListings(listedEbayIds(cacheData))
+  publishCompsUpdate()
+}
+
+let compsTimer: NodeJS.Timeout | null = null
+
+function startCompsScheduler(): void {
+  if (compsTimer) return
+  compsTimer = setInterval(() => {
+    if (!cache || !hasCompsApiKey()) return
+    void refreshDueComps(cache)
+  }, 10 * 60 * 1000)
+}
+
+function stopCompsScheduler(): void {
+  if (compsTimer) clearInterval(compsTimer)
+  compsTimer = null
 }
 
 async function fetchVaultData(report: Report): Promise<Cache> {
@@ -234,27 +271,34 @@ async function fetchVaultData(report: Report): Promise<Cache> {
   }
   savePsaVaultedDays(nextDays)
 
-  syncPsaLikesQueue(collection.listed)
-  void startPsaLikesScheduler().catch((error) => logSafe(error))
   return collection
 }
 
 export function setPsaSellingLikesListener(listener: ((snapshot: PsaSellingSnapshot) => void) | null): void {
-  likesListener = listener
-  setPsaLikesListener(listener ? publishLikesUpdate : null)
+  compsListener = listener
+  if (listener) startCompsScheduler()
+  else stopCompsScheduler()
 }
 
 export async function psaSellingBoard(refresh: boolean, report: Report = quiet): Promise<PsaSellingSnapshot> {
   if (!hasStoredPsaSession()) return { status: 'signed-out' }
   if (refresh || !cache) cache = await fetchVaultData(report)
-  else {
-    syncPsaLikesQueue(cache.listed)
-    void startPsaLikesScheduler().catch((error) => logSafe(error))
+  if (hasCompsApiKey()) {
+    report({ id: 'comps', label: 'Loading Comps API data' })
+    await refreshDueComps(cache)
   }
+  startCompsScheduler()
   report({ id: 'prepare', label: 'Preparing your vault' })
   const snapshot = boardFrom(cache)
   recordInventoryFromPsa(snapshot)
   return snapshot
+}
+
+export async function refreshPsaCompsAfterKeyChange(): Promise<PsaSellingSnapshot> {
+  if (!hasStoredPsaSession()) return { status: 'signed-out' }
+  if (!cache) cache = await fetchVaultData(quiet)
+  if (hasCompsApiKey()) await refreshDueComps(cache)
+  return boardFrom(cache)
 }
 
 export async function updatePsaItem(input: { id: string; purchasePrice: number | null }): Promise<PsaSellingSnapshot> {
@@ -327,7 +371,7 @@ async function runPsaSignIn(report: Report): Promise<void> {
   await clearLoginStorage()
   clearStoredPsaTokens()
   clearCache()
-  stopPsaLikesScheduler()
+  stopCompsScheduler()
   const win = new BrowserWindow({
     width: 960,
     height: 820,
@@ -410,7 +454,7 @@ export function signInToPsa(report: Report = quiet): Promise<void> {
 
 export async function signOutOfPsa(): Promise<void> {
   if (signInWindow && !signInWindow.isDestroyed()) signInWindow.close()
-  stopPsaLikesScheduler()
+  stopCompsScheduler()
   clearStoredPsaTokens()
   clearCache()
   await psaSession().clearStorageData().catch((error) => logSafe(error))

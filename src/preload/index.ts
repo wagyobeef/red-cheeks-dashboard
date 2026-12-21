@@ -122,7 +122,11 @@ const api = {
     ipcRenderer.invoke('psa:update', input),
   openPsaListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open', url),
   openPsaEbayListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open-ebay', url),
-  refreshPsaLikes: (input: { id: string }): Promise<ActionResult> => ipcRenderer.invoke('psa:refresh-likes', input),
+  getCompsConnection: (): Promise<{ hasApiKey: boolean }> => ipcRenderer.invoke('comps:connection'),
+  saveCompsApiKey: (
+    input: { apiKey: string }
+  ): Promise<ActionResult & { snapshot?: PsaSellingSnapshot }> => ipcRenderer.invoke('comps:save', input),
+  clearCompsApiKey: (): Promise<ActionResult & { snapshot?: PsaSellingSnapshot }> => ipcRenderer.invoke('comps:clear'),
   getEbayConnection: (): Promise<{
     clientId: string
     hasClientSecret: boolean

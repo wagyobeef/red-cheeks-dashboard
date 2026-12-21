@@ -474,6 +474,39 @@ button:disabled {
   margin-top: 18px;
 }
 
+.comps-api {
+  margin-top: 16px;
+}
+
+.comps-api-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.comps-api-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.comps-api-field input {
+  width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.comps-api-row button {
+  white-space: nowrap;
+}
+
 .ebay-api {
   margin-top: 22px;
   padding-top: 18px;
@@ -577,9 +610,38 @@ button.secondary:disabled {
   min-width: 900px;
 }
 
+.card.wide:has(.sell-psa-vaulted) {
+  max-width: none;
+}
+
 .bid-section.sell-psa-vaulted {
-  grid-template-columns: minmax(220px, 1.7fr) 84px 100px 100px 100px 120px 96px 52px 64px 128px 40px;
-  min-width: 1252px;
+  grid-template-columns: 344px 78px 78px 77px 77px 81px 78px 54px 65px 65px 65px 88px 56px;
+  column-gap: 6px;
+  min-width: 1278px;
+}
+
+/* Extra space before Green value through Days vaulted. Each track is widened by the same amount so the column content keeps its width. */
+.bid-section.sell-psa-vaulted .bid-row > :nth-child(n + 4) {
+  margin-left: 6px;
+}
+
+.bid-section.sell-psa-vaulted .bid-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.comps-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+
+.comps-status .note {
+  margin: 0;
 }
 
 .bid-section.sell-psa-vaulted .bid-figure {
@@ -589,7 +651,7 @@ button.secondary:disabled {
 
 .bid-section.sell-psa-vaulted .bid-cert {
   font-variant-numeric: tabular-nums;
-  word-break: break-all;
+  white-space: nowrap;
 }
 
 .bid-section.sell-psa-vaulted .bid-updated {

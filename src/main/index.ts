@@ -17,7 +17,9 @@ import {
 } from './psa'
 import { EBAY_OAUTH_CALLBACK, signInToEbay, signOutOfEbay } from './ebayAuth'
 import { clearEbayConnection, getEbayConnectionState, saveEbayConnection } from './ebayStore'
-import { refreshPsaLike } from './psaLikes'
+import { checkCompsApiKey, clearCompsRefreshError } from './compsApi'
+import { clearCompsApiKey, hasCompsApiKey, saveCompsApiKey } from './compsStore'
+import { refreshPsaCompsAfterKeyChange } from './psa'
 import { isPsaEbayUrl, type PsaSellingSnapshot } from '../shared/psaSelling'
 import {
   createEbaySnipe,
@@ -422,17 +424,29 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle('psa:refresh-likes', async (_event, input: unknown) => {
+  ipcMain.handle('comps:connection', () => ({ hasApiKey: hasCompsApiKey() }))
+
+  ipcMain.handle('comps:save', async (_event, input: unknown) => {
     try {
-      const id =
-        typeof input === 'object' && input !== null && typeof (input as { id?: unknown }).id === 'string'
-          ? (input as { id: string }).id.trim()
-          : ''
-      if (!id) throw new UserFacingError('That card could not be refreshed.')
-      await refreshPsaLike(id)
-      return { ok: true as const }
+      const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+      const apiKey = typeof record.apiKey === 'string' ? record.apiKey.trim() : ''
+      if (!apiKey) throw new UserFacingError('Enter a Comps API key.')
+      await checkCompsApiKey(apiKey)
+      saveCompsApiKey(apiKey)
+      clearCompsRefreshError()
+      return { ok: true as const, snapshot: await refreshPsaCompsAfterKeyChange() }
     } catch (error) {
-      return { ok: false as const, message: userMessage(error, 'Likes could not be refreshed.') }
+      return { ok: false as const, message: userMessage(error, 'Comps API key could not be saved.') }
+    }
+  })
+
+  ipcMain.handle('comps:clear', async () => {
+    try {
+      clearCompsApiKey()
+      clearCompsRefreshError()
+      return { ok: true as const, snapshot: await refreshPsaCompsAfterKeyChange() }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'Comps API key could not be removed.') }
     }
   })
 

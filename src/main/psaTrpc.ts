@@ -182,6 +182,66 @@ export async function fetchCardLadderValues(
   return values
 }
 
+function trpcPayload(body: unknown): unknown {
+  if (Array.isArray(body)) {
+    return (body[0] as { result?: { data?: { json?: unknown } } } | undefined)?.result?.data?.json
+  }
+  if (body && typeof body === 'object' && 'result' in body) {
+    return (body as { result?: { data?: { json?: unknown } } }).result?.data?.json
+  }
+  return body
+}
+
+/** PSA Partner Offer amount shown by Collectors, from offersV3.getTopOffer. */
+export function parsePartnerOffer(body: unknown): number | null {
+  const payload = trpcPayload(body)
+  if (!payload || typeof payload !== 'object') return null
+  const offer = (payload as { offer?: unknown }).offer
+  if (!offer || typeof offer !== 'object') return null
+  return money((offer as { sellerCost?: unknown }).sellerCost)
+}
+
+async function fetchPartnerOffer(collectibleId: string, accessToken: string): Promise<number | null> {
+  const response = await psaSession().fetch(`${TRPC}/offersV3.getTopOffer?batch=1`, {
+    method: 'POST',
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+      Referer: 'https://app.collectors.com/collection/vaulted'
+    },
+    body: JSON.stringify({ 0: hexJson({ collectibleId: Number(collectibleId) }) }),
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (!response.ok) throw new Error(`PSA Partner Offer could not be loaded (${response.status}).`)
+  return parsePartnerOffer(await response.json())
+}
+
+const PARTNER_OFFER_CONCURRENCY = 6
+
+export async function fetchPartnerOffers(
+  items: readonly PsaVaultItem[],
+  accessToken: string
+): Promise<Map<string, number | null>> {
+  const ids = [...new Set(items.map((item) => item.id).filter((id) => /^\d+$/.test(id)))]
+  const offers = new Map<string, number | null>()
+  let next = 0
+  async function worker(): Promise<void> {
+    while (next < ids.length) {
+      const id = ids[next++]
+      if (!id) return
+      try {
+        offers.set(id, await fetchPartnerOffer(id, accessToken))
+      } catch (error) {
+        logSafe(error)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PARTNER_OFFER_CONCURRENCY, ids.length) }, () => worker()))
+  return offers
+}
+
 export function parseCollectorsSoldCollectible(raw: unknown): PsaSoldItem | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
@@ -398,9 +458,13 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
     inbound.push({ ...item, listed: false, listingPrice: null, ebayItemId: null, likes: null })
   }
 
-  const greenValues = await fetchCardLadderValues([...byId.values()], accessToken)
+  const [greenValues, partnerOffers] = await Promise.all([
+    fetchCardLadderValues([...byId.values()], accessToken),
+    fetchPartnerOffers([...byId.values()], accessToken)
+  ])
   for (const item of byId.values()) {
     item.greenValue = item.certNumber ? greenValues.get(item.certNumber) ?? null : null
+    item.partnerOffer = partnerOffers.get(item.id) ?? null
   }
 
   const vaulted = [...byId.values()]

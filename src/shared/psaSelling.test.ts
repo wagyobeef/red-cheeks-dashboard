@@ -113,7 +113,7 @@ describe('buildPsaSellingBoard', () => {
           name: 'Listed Card',
           listed: true,
           listingPrice: 200,
-          likes: 7,
+          totalWatchers: 7,
           certNumber: '12345678'
         })
       ],
@@ -199,8 +199,28 @@ describe('buildPsaSellingBoard', () => {
 
   it('keeps inbound cards separate and folds their purchase prices into reported cost', () => {
     const board = buildPsaSellingBoard(
-      [item({ id: 'v1', name: 'Vaulted Card', certNumber: '111', greenValue: 611 })],
-      [],
+      [
+        item({
+          id: 'v1',
+          name: 'Vaulted Card',
+          certNumber: '111',
+          greenValue: 611,
+          partnerOffer: 296.34,
+          listed: true,
+          views24h: 18,
+          totalWatchers: 7,
+          watchers1d: 2,
+          watchers7d: 5
+        })
+      ],
+      [
+        item({
+          id: 'v1',
+          name: 'Vaulted Card',
+          certNumber: '111',
+          listed: true
+        })
+      ],
       [],
       {
         v1: { purchasePrice: 40 },
@@ -223,6 +243,12 @@ describe('buildPsaSellingBoard', () => {
     assert.equal(board.reportedCost, 75)
     assert.equal(board.vaulted.length, 1)
     assert.equal(board.vaulted[0]?.greenValue, 611)
+    assert.equal(board.vaulted[0]?.partnerOffer, 296.34)
+    assert.equal(board.vaulted[0]?.views24h, 18)
+    assert.equal(board.vaulted[0]?.totalWatchers, 7)
+    assert.equal(board.vaulted[0]?.watchers1d, 2)
+    assert.equal(board.vaulted[0]?.watchers7d, 5)
+    assert.equal(board.vaulted[0]?.likes, 7)
     assert.deepEqual(
       board.inbound.map((card) => [card.id, card.certNumber, card.purchasePrice]),
       [

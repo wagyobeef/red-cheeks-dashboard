@@ -197,6 +197,45 @@ describe('buildPsaSellingBoard', () => {
     )
   })
 
+  it('fills an empty purchase price from the cost PSA attached to the item', () => {
+    const board = buildPsaSellingBoard(
+      [
+        item({ id: 'psa-buy', name: 'Bought from PSA', costBasis: 222.5 }),
+        item({ id: 'edited', name: 'Edited cost', costBasis: 300 }),
+        item({ id: 'cleared', name: 'Cleared cost', costBasis: 150 }),
+        item({ id: 'none', name: 'No cost', costBasis: null })
+      ],
+      [],
+      [
+        {
+          id: 'sold-psa',
+          name: 'Sold PSA purchase',
+          proceeds: 200,
+          status: 'Processing Payout',
+          costBasis: 120
+        }
+      ],
+      {
+        edited: { purchasePrice: 275 },
+        cleared: { purchasePrice: null, cleared: true }
+      },
+      NOW,
+      null,
+      [item({ id: 'inbound-psa', name: 'Inbound PSA purchase', costBasis: 80 })]
+    )
+
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    const prices = Object.fromEntries(board.vaulted.map((card) => [card.id, card.purchasePrice]))
+    assert.equal(prices['psa-buy'], 222.5)
+    assert.equal(prices.edited, 275)
+    assert.equal(prices.cleared, null)
+    assert.equal(prices.none, null)
+    assert.equal(board.inbound[0]?.purchasePrice, 80)
+    assert.equal(board.pending[0]?.purchasePrice, 120)
+    assert.equal(board.reportedCost, 222.5 + 275 + 80)
+  })
+
   it('keeps inbound cards separate and folds their purchase prices into reported cost', () => {
     const board = buildPsaSellingBoard(
       [

@@ -1,5 +1,7 @@
 export type PsaPurchaseNote = {
   purchasePrice: number | null
+  /** True when the user cleared a purchase price, so a PSA cost should not fill it again. */
+  cleared?: boolean
 }
 
 export type PsaVaultItem = {
@@ -22,6 +24,8 @@ export type PsaVaultItem = {
   gradeValue?: string | null
   specId?: number | null
   certIssuer?: number | null
+  /** Cost PSA attached to the item, such as a purchase from the PSA eBay store. */
+  costBasis?: number | null
 }
 
 export type PsaSoldItem = {
@@ -32,6 +36,7 @@ export type PsaSoldItem = {
   certNumber?: string | null
   /** Sale / listing price at which the card sold. */
   listingPrice?: number | null
+  costBasis?: number | null
 }
 
 export type PsaVaultedCard = {
@@ -547,6 +552,7 @@ export function buildPsaSellingBoard(
         likesUpdatedAt: item.likesUpdatedAt ?? existing.likesUpdatedAt ?? null,
         greenValue: existing.greenValue ?? item.greenValue ?? null,
         partnerOffer: existing.partnerOffer ?? item.partnerOffer ?? null,
+        costBasis: existing.costBasis ?? item.costBasis ?? null,
         views24h: existing.views24h ?? item.views24h ?? null,
         totalWatchers: existing.totalWatchers ?? item.totalWatchers ?? null,
         watchers1d: existing.watchers1d ?? item.watchers1d ?? null,
@@ -576,7 +582,7 @@ export function buildPsaSellingBoard(
 
   let reportedCost = 0
   const rows: PsaVaultedCard[] = cards.map((card) => {
-    const purchasePrice = notes[card.id]?.purchasePrice ?? null
+    const purchasePrice = purchasePriceFor(card.id, card.costBasis, notes)
     if (purchasePrice !== null) reportedCost += purchasePrice
     const listingPrice = card.listed ? card.listingPrice : null
     const projectedPayout = psaProjectedPayout(listingPrice)
@@ -629,7 +635,7 @@ export function buildPsaSellingBoard(
   })
 
   const inboundRows: PsaInboundCard[] = inboundOnly.map((card) => {
-    const purchasePrice = notes[card.id]?.purchasePrice ?? null
+    const purchasePrice = purchasePriceFor(card.id, card.costBasis, notes)
     if (purchasePrice !== null) reportedCost += purchasePrice
     return {
       id: card.id,
@@ -651,7 +657,7 @@ export function buildPsaSellingBoard(
 
   const pendingSource = sold.filter((item) => isProcessingPayout(item.status))
   const pendingRows: PsaPendingSale[] = pendingSource.map((item) => {
-    const purchasePrice = notes[item.id]?.purchasePrice ?? null
+    const purchasePrice = purchasePriceFor(item.id, item.costBasis, notes)
     const payout = item.proceeds
     const listingPrice =
       typeof item.listingPrice === 'number' && Number.isFinite(item.listingPrice) ? item.listingPrice : null
@@ -700,6 +706,20 @@ export function buildPsaSellingBoard(
 
 function finiteCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null
+}
+
+/** Use a saved purchase price when the user entered or cleared one. Otherwise use the cost PSA attached. */
+export function purchasePriceFor(
+  id: string,
+  costBasis: number | null | undefined,
+  notes: Record<string, PsaPurchaseNote>
+): number | null {
+  if (Object.prototype.hasOwnProperty.call(notes, id)) {
+    const note = notes[id]
+    if (note?.cleared) return null
+    if (note?.purchasePrice != null) return note.purchasePrice
+  }
+  return parsePurchasePrice(costBasis)
 }
 
 export function parsePurchasePrice(value: unknown): number | null {

@@ -16,7 +16,7 @@ export const PSA_LIKES_PARSER_VERSION = 2
 type Persisted = {
   accessTokenEncrypted?: string
   refreshTokenEncrypted?: string
-  notes?: Record<string, { purchasePrice?: unknown }>
+  notes?: Record<string, { purchasePrice?: unknown; cleared?: unknown }>
   likes?: Record<string, { likes?: unknown; ebayItemId?: unknown; updatedAt?: unknown }>
   likesParserVersion?: number
   vaultedDays?: Record<string, unknown>
@@ -64,7 +64,10 @@ export function readPsaNotes(): Record<string, PsaPurchaseNote> {
   const parsed: Record<string, PsaPurchaseNote> = {}
   for (const [id, note] of Object.entries(notes)) {
     if (!id || typeof note !== 'object' || note === null) continue
-    parsed[id] = { purchasePrice: parsePurchasePrice(note.purchasePrice) }
+    const purchasePrice = parsePurchasePrice(note.purchasePrice)
+    parsed[id] = note.cleared === true && purchasePrice === null
+      ? { purchasePrice: null, cleared: true }
+      : { purchasePrice }
   }
   return parsed
 }
@@ -72,7 +75,7 @@ export function readPsaNotes(): Record<string, PsaPurchaseNote> {
 export function savePsaNote(id: string, note: PsaPurchaseNote): void {
   const data = readPersisted()
   const notes = { ...data.notes }
-  if (note.purchasePrice === null) delete notes[id]
+  if (note.purchasePrice === null) notes[id] = { purchasePrice: null, cleared: true }
   else notes[id] = { purchasePrice: note.purchasePrice }
   data.notes = notes
   writePersisted(data)

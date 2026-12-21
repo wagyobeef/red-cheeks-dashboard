@@ -78,7 +78,8 @@ export function parseCollectorsCollectible(raw: unknown): (PsaVaultItem & { ebay
     ebayItemId,
     gradeValue: text(record.gradeValue) || null,
     specId,
-    certIssuer: Number.isFinite(issuerCode) && issuerCode > 0 ? issuerCode : null
+    certIssuer: Number.isFinite(issuerCode) && issuerCode > 0 ? issuerCode : null,
+    costBasis: money(record.costBasis)
   }
 }
 
@@ -258,7 +259,8 @@ export function parseCollectorsSoldCollectible(raw: unknown): PsaSoldItem | null
     proceeds: money(record.marketplaceProceedAmount) ?? money(record.marketplacePrice),
     status,
     certNumber: text(record.certNumber) || null,
-    listingPrice: money(record.marketplacePrice) ?? money(record.marketplaceStartingPrice)
+    listingPrice: money(record.marketplacePrice) ?? money(record.marketplaceStartingPrice),
+    costBasis: money(record.costBasis)
   }
 }
 
@@ -434,7 +436,8 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
         // Listed payload is source of truth for the live eBay id (do not keep a prior listing's id).
         ebayItemId: item.ebayItemId,
         url: item.url || existing.url,
-        vaultedDay: existing.vaultedDay ?? item.vaultedDay
+        vaultedDay: existing.vaultedDay ?? item.vaultedDay,
+        costBasis: existing.costBasis ?? item.costBasis ?? null
       })
     } else {
       byId.set(item.id, { ...item, listed: true })

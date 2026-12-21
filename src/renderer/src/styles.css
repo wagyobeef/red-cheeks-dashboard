@@ -900,6 +900,15 @@ button.secondary:disabled {
   color: var(--accent);
 }
 
+.bid-section.sell-psa-vaulted .bid-item {
+  align-items: center;
+}
+
+.bid-section.sell-psa-vaulted .bid-item .ebay-link {
+  align-self: center;
+  margin-top: 0;
+}
+
 .bid-section.alt-bids,
 .bid-section.has-watch {
   grid-template-columns: minmax(220px, 1.5fr) 44px max-content 110px 110px 120px minmax(150px, 1fr);

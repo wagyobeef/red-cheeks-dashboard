@@ -181,7 +181,8 @@ function withCachedComps(items: CacheItem[]): PsaVaultItem[] {
       views24h: cached?.views24h ?? null,
       totalWatchers: cached?.totalWatchers ?? null,
       watchers1d: cached?.watchers1d ?? null,
-      watchers7d: cached?.watchers7d ?? null
+      watchers7d: cached?.watchers7d ?? null,
+      costBasis: item.costBasis ?? null
     }
   })
 }
@@ -203,7 +204,8 @@ function boardFrom(cacheData: Cache): PsaSellingSnapshot {
       vaultedDay: null,
       listed: false,
       ebayItemId: null,
-      certNumber: item.certNumber || null
+      certNumber: item.certNumber || null,
+      costBasis: item.costBasis ?? null
     }))
   )
   if (board.status !== 'ready') return board

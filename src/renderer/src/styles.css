@@ -578,8 +578,8 @@ button.secondary:disabled {
 }
 
 .bid-section.sell-psa-vaulted {
-  grid-template-columns: minmax(220px, 1.7fr) 84px 100px 100px 120px 96px 52px 64px 128px 40px;
-  min-width: 1140px;
+  grid-template-columns: minmax(220px, 1.7fr) 84px 100px 100px 100px 120px 96px 52px 64px 128px 40px;
+  min-width: 1252px;
 }
 
 .bid-section.sell-psa-vaulted .bid-figure {

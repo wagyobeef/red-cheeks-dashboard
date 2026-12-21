@@ -169,7 +169,8 @@ function withCachedLikes(items: CacheItem[]): PsaVaultItem[] {
       // Never fall back to a cached eBay id — a relist must not keep scraping the old listing.
       ebayItemId: item.listed ? (item.ebayItemId ?? null) : null,
       certNumber: item.certNumber || null,
-      likesUpdatedAt: item.listed && cached?.updatedAt && cached.updatedAt > 0 ? cached.updatedAt : null
+      likesUpdatedAt: item.listed && cached?.updatedAt && cached.updatedAt > 0 ? cached.updatedAt : null,
+      greenValue: item.greenValue ?? null
     }
   })
 }

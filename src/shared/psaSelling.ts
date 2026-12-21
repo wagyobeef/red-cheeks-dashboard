@@ -13,6 +13,10 @@ export type PsaVaultItem = {
   ebayItemId?: string | null
   certNumber?: string | null
   likesUpdatedAt?: number | null
+  greenValue?: number | null
+  gradeValue?: string | null
+  specId?: number | null
+  certIssuer?: number | null
 }
 
 export type PsaSoldItem = {
@@ -30,6 +34,7 @@ export type PsaVaultedCard = {
   name: string
   url: string
   purchasePrice: number | null
+  greenValue: number | null
   listingPrice: number | null
   projectedPayout: number | null
   margin: number | null
@@ -525,7 +530,8 @@ export function buildPsaSellingBoard(
         url: item.url || existing.url,
         ebayItemId: item.ebayItemId ?? existing.ebayItemId ?? null,
         certNumber: existing.certNumber ?? item.certNumber ?? null,
-        likesUpdatedAt: item.likesUpdatedAt ?? existing.likesUpdatedAt ?? null
+        likesUpdatedAt: item.likesUpdatedAt ?? existing.likesUpdatedAt ?? null,
+        greenValue: existing.greenValue ?? item.greenValue ?? null
       })
     } else {
       byId.set(item.id, {
@@ -562,6 +568,7 @@ export function buildPsaSellingBoard(
       name: card.name,
       url: psaCardUrl(card.id),
       purchasePrice,
+      greenValue: typeof card.greenValue === 'number' && Number.isFinite(card.greenValue) ? card.greenValue : null,
       listingPrice,
       projectedPayout,
       margin,

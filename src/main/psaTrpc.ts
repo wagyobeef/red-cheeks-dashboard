@@ -61,6 +61,8 @@ export function parseCollectorsCollectible(raw: unknown): (PsaVaultItem & { ebay
     ? money(record.marketplaceStartingPrice) ?? money(record.marketplacePrice)
     : money(record.marketplaceStartingPrice) ?? money(record.marketplacePrice)
   const ebayItemId = text(record.marketplaceRefId) || null
+  const specId = typeof record.specId === 'number' && Number.isFinite(record.specId) ? record.specId : null
+  const issuerCode = Number(record.gradingCompanyCode)
   return {
     id,
     certNumber,
@@ -73,8 +75,111 @@ export function parseCollectorsCollectible(raw: unknown): (PsaVaultItem & { ebay
       calendarDay(record.userDateVaultedFrom as string | number | null | undefined) ??
       calendarDay(record.dateAcquired as string | number | null | undefined),
     listed,
-    ebayItemId
+    ebayItemId,
+    gradeValue: text(record.gradeValue) || null,
+    specId,
+    certIssuer: Number.isFinite(issuerCode) && issuerCode > 0 ? issuerCode : null
   }
+}
+
+export type CardLadderLookup = {
+  certNumber: string
+  certIssuer: number
+  gradeValue: string
+  specId: number
+}
+
+export function cardLadderLookup(item: PsaVaultItem): CardLadderLookup | null {
+  const certNumber = item.certNumber?.trim() ?? ''
+  const gradeValue = item.gradeValue?.trim() ?? ''
+  // Collectors rejects a Card Ladder lookup that has no spec id, and one bad entry fails the whole batch.
+  if (!certNumber || !gradeValue || item.specId == null) return null
+  return {
+    certNumber,
+    certIssuer: item.certIssuer ?? 1,
+    gradeValue,
+    specId: item.specId
+  }
+}
+
+export function parseCardLadderEstimates(body: unknown): Map<string, number> {
+  const values = new Map<string, number>()
+  const payload =
+    body && typeof body === 'object' && 'result' in body
+      ? (body as { result?: { data?: { json?: unknown } } }).result?.data?.json
+      : Array.isArray(body)
+        ? (body[0] as { result?: { data?: { json?: unknown } } } | undefined)?.result?.data?.json
+        : body
+  if (!Array.isArray(payload)) return values
+  for (const entry of payload) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as Record<string, unknown>
+    if (text(record.vendor).toUpperCase() !== 'CARDLADDER') continue
+    const certNumber = text(record.certNumber)
+    const value = money(record.estimatedValue)
+    if (!certNumber || value === null) continue
+    values.set(certNumber, value)
+  }
+  return values
+}
+
+const CARD_LADDER_BATCH = 20
+
+async function fetchCardLadderBatch(lookups: CardLadderLookup[], accessToken: string): Promise<Map<string, number>> {
+  const input = lookups.map((lookup) => ({
+    certNumber: lookup.certNumber,
+    certIssuer: lookup.certIssuer,
+    gradeValue: lookup.gradeValue,
+    specId: lookup.specId
+  }))
+  const url = `${TRPC}/pricing.cardLadderPriceEstimates?input=${encodeURIComponent(JSON.stringify(hexJson(input)))}`
+  const response = await psaSession().fetch(url, {
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+      Referer: 'https://app.collectors.com/collection/vaulted'
+    },
+    signal: AbortSignal.timeout(30_000)
+  })
+  if (!response.ok) throw new Error(`Card Ladder estimates could not be loaded (${response.status}).`)
+  return parseCardLadderEstimates(await response.json())
+}
+
+export async function fetchCardLadderValues(
+  items: readonly PsaVaultItem[],
+  accessToken: string
+): Promise<Map<string, number>> {
+  const lookups: CardLadderLookup[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    const lookup = cardLadderLookup(item)
+    if (!lookup) continue
+    const key = `${lookup.certIssuer}:${lookup.certNumber}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    lookups.push(lookup)
+  }
+  const values = new Map<string, number>()
+  for (let index = 0; index < lookups.length; index += CARD_LADDER_BATCH) {
+    const batch = lookups.slice(index, index + CARD_LADDER_BATCH)
+    try {
+      const found = await fetchCardLadderBatch(batch, accessToken)
+      for (const [cert, value] of found) values.set(cert, value)
+    } catch (error) {
+      logSafe(error)
+      if (batch.length === 1) continue
+      for (const lookup of batch) {
+        try {
+          const found = await fetchCardLadderBatch([lookup], accessToken)
+          for (const [cert, value] of found) values.set(cert, value)
+        } catch (itemError) {
+          logSafe(itemError)
+        }
+      }
+    }
+  }
+  return values
 }
 
 export function parseCollectorsSoldCollectible(raw: unknown): PsaSoldItem | null {
@@ -291,6 +396,11 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
     if (!item || byId.has(item.id) || seenInbound.has(item.id)) continue
     seenInbound.add(item.id)
     inbound.push({ ...item, listed: false, listingPrice: null, ebayItemId: null, likes: null })
+  }
+
+  const greenValues = await fetchCardLadderValues([...byId.values()], accessToken)
+  for (const item of byId.values()) {
+    item.greenValue = item.certNumber ? greenValues.get(item.certNumber) ?? null : null
   }
 
   const vaulted = [...byId.values()]

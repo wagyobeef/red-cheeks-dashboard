@@ -199,7 +199,7 @@ describe('buildPsaSellingBoard', () => {
 
   it('keeps inbound cards separate and folds their purchase prices into reported cost', () => {
     const board = buildPsaSellingBoard(
-      [item({ id: 'v1', name: 'Vaulted Card', certNumber: '111' })],
+      [item({ id: 'v1', name: 'Vaulted Card', certNumber: '111', greenValue: 611 })],
       [],
       [],
       {
@@ -222,6 +222,7 @@ describe('buildPsaSellingBoard', () => {
     assert.equal(board.cardCount, 1)
     assert.equal(board.reportedCost, 75)
     assert.equal(board.vaulted.length, 1)
+    assert.equal(board.vaulted[0]?.greenValue, 611)
     assert.deepEqual(
       board.inbound.map((card) => [card.id, card.certNumber, card.purchasePrice]),
       [

@@ -33,6 +33,7 @@ Cards that are stored in the PSA vault. For each card, we want to display the fo
 - Item name (link to eBay listing next to it)
 - Cert (certification ID of the slab)
 - Purchase price (as input so it can be self-reported)
+- Green value (Cardladder price)
 - Listing price (if listed in selling tab)
 - Projected payout (payout formula can be found on PSA Vault site)
 - Margin: difference between listing price and projected payout (if purchase price inputted)

@@ -103,8 +103,8 @@ function hideTitleTip(): void {
   if (titleTip) titleTip.hidden = true
 }
 
-function money(value: number | null): string {
-  return value === null ? '—' : formatUsd(value)
+function money(value: number | null | undefined): string {
+  return value == null ? '—' : formatUsd(value)
 }
 
 function days(value: number | null): string {
@@ -402,6 +402,7 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
     'Item',
     'Cert',
     'Purchase',
+    'Green\nvalue',
     'Listing',
     'Projected\npayout',
     'Margin',
@@ -575,6 +576,9 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   })
   purchase.append(input)
 
+  const green = el('div', 'bid-money')
+  green.append(el('span', 'bid-figure', money(item.greenValue)))
+
   const listing = el('div', 'bid-money')
   listing.append(el('span', 'bid-figure', money(item.listingPrice)))
   const payout = el('div', 'bid-money')
@@ -614,7 +618,7 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
     actions.append(refresh)
   }
 
-  row.append(itemCell, cert, purchase, listing, payout, margin, likes, owned, updated, actions)
+  row.append(itemCell, cert, purchase, green, listing, payout, margin, likes, owned, updated, actions)
   return row
 }
 

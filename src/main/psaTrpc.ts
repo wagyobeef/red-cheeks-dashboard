@@ -80,8 +80,15 @@ export function parseCollectorsCollectible(raw: unknown): (PsaVaultItem & { ebay
     gradingCompany: text(record.gradingCompany) || null,
     specId,
     certIssuer: Number.isFinite(issuerCode) && issuerCode > 0 ? issuerCode : null,
-    costBasis: money(record.costBasis)
+    costBasis: money(record.costBasis),
+    listedAt: listingTimestamp(record.marketplaceAuctionStartDate)
   }
+}
+
+function listingTimestamp(value: unknown): number | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const ms = Date.parse(value.trim())
+  return Number.isFinite(ms) ? ms : null
 }
 
 export type CardLadderLookup = {
@@ -445,7 +452,8 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
         costBasis: existing.costBasis ?? item.costBasis ?? null,
         gradeValue: existing.gradeValue ?? item.gradeValue ?? null,
         gradingCompany: existing.gradingCompany ?? item.gradingCompany ?? null,
-        certIssuer: existing.certIssuer ?? item.certIssuer ?? null
+        certIssuer: existing.certIssuer ?? item.certIssuer ?? null,
+        listedAt: item.listedAt ?? existing.listedAt ?? null
       })
     } else {
       byId.set(item.id, { ...item, listed: true })

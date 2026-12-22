@@ -42,13 +42,21 @@ Cards that are stored in the PSA vault. For each card, we want to display the fo
 - Watchers (1d) (watchers from last 24 hours, from Comps API)
 - Watchers (7d) (watchers from last 7 days, from Comps API)
 - PSA Partner Offer
+- Days listed
 - Days vaulted
 
-Listed cards should be at the top of the Vaulted cards section. The section should first be sorted by listed/non-listed and then by purchase price.
+Listed cards should be at the top of the Vaulted cards section.
 
 Clicking on a title in the Vaulted cards section should bring the user to the card's page on the PSA Vault site.
 
-The top right of the card should show the number of Comps API requests we have made this monthly billing cycle and the last time we have refreshed the card with Comps API data. We should only refresh the Comps API data if we have not updated it in the past six hours. We should also batch the Comps API requests as efficiently as possible to reduce the number of requests.
+The subtitle of the card should show the number of vaulted cards, the number of Comps API requests we have made this monthly billing cycle, and the last time we have refreshed the card with Comps API data. We should only refresh the Comps API data if we have not updated it in the past six hours. We should also batch the Comps API requests as efficiently as possible to reduce the number of requests.
+
+At the top right of the card, we will have a selector for choosing how the vaulted cards will be sorted. Options for sorting include:
+
+- Listing price (from highest to lowest)
+- Time listed (from most recent to oldest)
+- Number of watchers (from highest to lowest)
+- Number of views (24h) (from highest to lowest)
 
 ### Inbound cards
 

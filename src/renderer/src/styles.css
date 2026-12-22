@@ -619,12 +619,12 @@ button.secondary:disabled {
 }
 
 .bid-section.sell-psa-vaulted {
-  grid-template-columns: 344px 78px 78px 77px 77px 81px 78px 54px 65px 65px 65px 88px 56px;
+  grid-template-columns: 344px 78px 78px 77px 77px 81px 78px 54px 65px 65px 65px 88px 56px 56px;
   column-gap: 6px;
-  min-width: 1278px;
+  min-width: 1346px;
 }
 
-/* Extra space before Green value through Days vaulted. Each track is widened by the same amount so the column content keeps its width. */
+/* Extra space before Green value through Days listed and Days vaulted. Each track is widened by the same amount so the column content keeps its width. */
 .bid-section.sell-psa-vaulted .bid-row > :nth-child(n + 4) {
   margin-left: 6px;
 }

@@ -185,7 +185,8 @@ function withCachedComps(items: CacheItem[]): PsaVaultItem[] {
       costBasis: item.costBasis ?? null,
       gradeValue: item.gradeValue ?? null,
       gradingCompany: item.gradingCompany ?? null,
-      certIssuer: item.certIssuer ?? null
+      certIssuer: item.certIssuer ?? null,
+      listedAt: item.listed ? item.listedAt ?? null : null
     }
   })
 }

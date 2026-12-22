@@ -9,10 +9,12 @@ import {
   parsePsaVaultItems,
   psaCardUrl,
   psaTitleWithGrade,
+  sortPsaVaultedCards,
   psaConsignmentFee,
   psaProjectedPayout,
   vaultedDaysByCertFromCsv,
-  type PsaVaultItem
+  type PsaVaultItem,
+  type PsaVaultedCard
 } from './psaSelling'
 
 const NOW = Date.parse('2026-12-02T18:00:00Z')
@@ -328,5 +330,105 @@ describe('buildPsaSellingBoard', () => {
     assert.equal(board.vaulted[0]?.name, 'PSA 10 Charizard')
     assert.equal(board.inbound[0]?.name, 'CGC 8 Lugia')
     assert.equal(board.pending[0]?.name, 'BGS 8.5 Mudkip')
+  })
+})
+
+describe('days listed', () => {
+  it('counts days since the PSA listing start and leaves unlisted cards blank', () => {
+    const board = buildPsaSellingBoard(
+      [
+        item({
+          id: 'listed',
+          name: 'Listed card',
+          listed: true,
+          listingPrice: 100,
+          listedAt: Date.parse('2026-11-22T18:00:00Z')
+        }),
+        item({
+          id: 'unlisted',
+          name: 'Unlisted card',
+          listed: false,
+          listedAt: Date.parse('2026-11-22T18:00:00Z')
+        })
+      ],
+      [
+        item({
+          id: 'listed',
+          name: 'Listed card',
+          listed: true,
+          listingPrice: 100,
+          listedAt: Date.parse('2026-11-22T18:00:00Z')
+        })
+      ],
+      [],
+      {},
+      NOW
+    )
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    const days = Object.fromEntries(board.vaulted.map((card) => [card.id, card.daysListed]))
+    assert.equal(days.listed, 10)
+    assert.equal(days.unlisted, null)
+  })
+})
+
+describe('vaulted card sorting', () => {
+  function vaulted(name: string, overrides: Partial<PsaVaultedCard>): PsaVaultedCard {
+    return {
+      id: name,
+      name,
+      url: '',
+      purchasePrice: null,
+      greenValue: null,
+      listingPrice: null,
+      projectedPayout: null,
+      margin: null,
+      views24h: null,
+      totalWatchers: null,
+      watchers1d: null,
+      watchers7d: null,
+      partnerOffer: null,
+      likes: null,
+      vaultedDay: null,
+      daysVaulted: null,
+      daysListed: null,
+      listed: true,
+      ebayItemId: null,
+      certNumber: null,
+      likesUpdatedAt: null,
+      listedAt: null,
+      ...overrides
+    }
+  }
+
+  it('keeps listed cards first and sorts them by the selected option', () => {
+    const items = [
+      vaulted('Unlisted high cost', { listed: false, purchasePrice: 500, totalWatchers: 99, views24h: 99 }),
+      vaulted('Cheap recent many watchers', {
+        listingPrice: 100,
+        listedAt: Date.parse('2026-12-20T12:00:00Z'),
+        totalWatchers: 12,
+        views24h: 3
+      }),
+      vaulted('Expensive older', {
+        listingPrice: 900,
+        listedAt: Date.parse('2026-12-01T12:00:00Z'),
+        totalWatchers: 2,
+        views24h: 20
+      }),
+      vaulted('Middle', {
+        listingPrice: 400,
+        listedAt: Date.parse('2026-12-10T12:00:00Z'),
+        totalWatchers: 5,
+        views24h: 8
+      })
+    ]
+    const names = (sort: Parameters<typeof sortPsaVaultedCards>[1]) =>
+      sortPsaVaultedCards(items, sort).map((item) => item.name)
+
+    assert.deepEqual(names('listing-price'), ['Expensive older', 'Middle', 'Cheap recent many watchers', 'Unlisted high cost'])
+    assert.deepEqual(names('time-listed'), ['Cheap recent many watchers', 'Middle', 'Expensive older', 'Unlisted high cost'])
+    assert.deepEqual(names('watchers'), ['Cheap recent many watchers', 'Middle', 'Expensive older', 'Unlisted high cost'])
+    assert.deepEqual(names('views'), ['Expensive older', 'Middle', 'Cheap recent many watchers', 'Unlisted high cost'])
   })
 })

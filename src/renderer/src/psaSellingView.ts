@@ -1,7 +1,7 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatLikesCheckedAt, formatUsd } from '../../shared/present'
-import type { PsaInboundCard, PsaPendingSale, PsaSellingSnapshot, PsaVaultedCard } from '../../shared/psaSelling'
-import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl } from '../../shared/psaSelling'
+import type { PsaInboundCard, PsaPendingSale, PsaSellingSnapshot, PsaVaultedCard, PsaVaultedSort } from '../../shared/psaSelling'
+import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl, sortPsaVaultedCards } from '../../shared/psaSelling'
 
 type Banner = { text: string; tone: 'info' | 'error' }
 type Busy = 'load' | 'sign-in' | 'sign-out' | 'comps' | null
@@ -14,6 +14,37 @@ let busy: Busy = null
 let banner: Banner | null = null
 let steps: LoadStep[] = []
 let progressToken = 0
+const VAULTED_SORT_KEY = 'psa-vaulted-sort'
+const VAULTED_SORT_OPTIONS: { value: PsaVaultedSort; label: string }[] = [
+  { value: 'listing-price', label: 'Listing price' },
+  { value: 'time-listed', label: 'Time listed' },
+  { value: 'watchers', label: 'Number of watchers' },
+  { value: 'views', label: 'Number of views (24h)' }
+]
+
+function isVaultedSort(value: string | null): value is PsaVaultedSort {
+  return VAULTED_SORT_OPTIONS.some((option) => option.value === value)
+}
+
+function loadVaultedSort(): PsaVaultedSort {
+  try {
+    const stored = localStorage.getItem(VAULTED_SORT_KEY)
+    return isVaultedSort(stored) ? stored : 'listing-price'
+  } catch {
+    return 'listing-price'
+  }
+}
+
+let vaultedSort: PsaVaultedSort = loadVaultedSort()
+
+function saveVaultedSort(sort: PsaVaultedSort): void {
+  vaultedSort = sort
+  try {
+    localStorage.setItem(VAULTED_SORT_KEY, sort)
+  } catch {
+    // Keep the choice for this session if storage is unavailable.
+  }
+}
 let statusClock: ReturnType<typeof setInterval> | null = null
 export function bindPsaSelling(render: () => void): void {
   requestRender = render
@@ -338,13 +369,30 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
   const ready = snapshot?.status === 'ready' ? snapshot : null
   const requests = ready ? formatCount(ready.compsRequestsThisMonth) : '0'
   const updatedAt = ready?.compsUpdatedAt ?? null
-  const status = el('div', 'comps-status')
   const requestLabel = ready?.compsRequestsThisMonth === 1 ? 'request' : 'requests'
   const updatedLabel = updatedAt ? formatLikesCheckedAt(updatedAt) : '—'
-  status.append(el('p', 'note', `${requests} ${requestLabel} this month, last updated ${updatedLabel}`))
-  header.append(status)
+  const select = el('select', 'platform listed-sort')
+  select.setAttribute('aria-label', 'Sort vaulted cards')
+  select.title = 'Sort vaulted cards'
+  for (const option of VAULTED_SORT_OPTIONS) {
+    const node = el('option', undefined, option.label)
+    node.value = option.value
+    node.selected = vaultedSort === option.value
+    select.append(node)
+  }
+  select.addEventListener('change', () => {
+    saveVaultedSort(isVaultedSort(select.value) ? select.value : 'listing-price')
+    requestRender()
+  })
+  header.append(select)
   card.append(header)
-  card.append(el('p', 'note bid-note', `${cardsLabel(items.length)} in vault · listed cards first`))
+  card.append(
+    el(
+      'p',
+      'note bid-note',
+      `${cardsLabel(items.length)} in vault · ${requests} ${requestLabel} this month, last updated ${updatedLabel}`
+    )
+  )
   const list = el('div', 'bid-list')
   const block = el('section', 'bid-section sell-psa-vaulted')
   const head = el('div', 'bid-row bid-head')
@@ -361,12 +409,13 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
     'Watchers\n(1d)',
     'Watchers\n(7d)',
     'PSA Partner\nOffer',
+    'Days\nlisted',
     'Days\nvaulted'
   ]) {
     head.append(el('span', undefined, label))
   }
   block.append(head)
-  for (const item of items) block.append(vaultedRow(item))
+  for (const item of sortPsaVaultedCards(items, vaultedSort)) block.append(vaultedRow(item))
   list.append(block)
   card.append(list)
   return card
@@ -548,6 +597,14 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   const watchers7d = countCell(item.watchers7d)
   const partnerOffer = el('div', 'bid-money')
   partnerOffer.append(el('span', 'bid-figure', money(item.partnerOffer)))
+  const listedDays = el('div', 'bid-money')
+  const daysListed =
+    item.listed && typeof item.listedAt === 'number' && Number.isFinite(item.listedAt)
+      ? daysBetween(Math.floor(item.listedAt / 86_400_000), Math.floor(Date.now() / 86_400_000))
+      : item.listed
+        ? item.daysListed
+        : null
+  listedDays.append(el('span', 'bid-figure', days(daysListed)))
   const owned = el('div', 'bid-money')
   const daysVaulted =
     item.vaultedDay !== null && item.vaultedDay !== undefined
@@ -567,6 +624,7 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
     watchers1d,
     watchers7d,
     partnerOffer,
+    listedDays,
     owned
   )
   return row

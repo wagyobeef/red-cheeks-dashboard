@@ -27,6 +27,8 @@ export type PsaVaultItem = {
   gradingCompany?: string | null
   /** Cost PSA attached to the item, such as a purchase from the PSA eBay store. */
   costBasis?: number | null
+  /** Listing start time reported by PSA, in milliseconds. */
+  listedAt?: number | null
 }
 
 export type PsaSoldItem = {
@@ -60,10 +62,13 @@ export type PsaVaultedCard = {
   likes: number | null
   vaultedDay: number | null
   daysVaulted: number | null
+  daysListed: number | null
   listed: boolean
   ebayItemId: string | null
   certNumber: string | null
   likesUpdatedAt: number | null
+  /** Listing start time reported by PSA, in milliseconds. */
+  listedAt?: number | null
 }
 
 /** Cards inbound to the vault (Collectors “Vault Bound” / SENDING) — not listable yet. */
@@ -560,6 +565,7 @@ export function buildPsaSellingBoard(
         gradeValue: existing.gradeValue ?? item.gradeValue ?? null,
         gradingCompany: existing.gradingCompany ?? item.gradingCompany ?? null,
         certIssuer: existing.certIssuer ?? item.certIssuer ?? null,
+        listedAt: item.listedAt ?? existing.listedAt ?? null,
         views24h: existing.views24h ?? item.views24h ?? null,
         totalWatchers: existing.totalWatchers ?? item.totalWatchers ?? null,
         watchers1d: existing.watchers1d ?? item.watchers1d ?? null,
@@ -614,10 +620,15 @@ export function buildPsaSellingBoard(
       likes: card.listed ? finiteCount(card.totalWatchers) : null,
       vaultedDay: card.vaultedDay,
       daysVaulted: daysBetween(card.vaultedDay, today),
+      daysListed:
+        card.listed && typeof card.listedAt === 'number' && Number.isFinite(card.listedAt)
+          ? daysBetween(Math.floor(card.listedAt / 86_400_000), today)
+          : null,
       listed: card.listed,
       ebayItemId: card.listed ? card.ebayItemId ?? null : null,
       certNumber: card.certNumber?.trim() ? card.certNumber.trim() : null,
-      likesUpdatedAt: card.listed && card.likesUpdatedAt && card.likesUpdatedAt > 0 ? card.likesUpdatedAt : null
+      likesUpdatedAt: card.listed && card.likesUpdatedAt && card.likesUpdatedAt > 0 ? card.likesUpdatedAt : null,
+      listedAt: card.listed && typeof card.listedAt === 'number' && Number.isFinite(card.listedAt) ? card.listedAt : null
     }
   })
 
@@ -728,6 +739,39 @@ const GRADING_COMPANIES: Record<number, string> = {
   1: 'PSA',
   3: 'BGS',
   6: 'CGC'
+}
+
+export type PsaVaultedSort = 'listing-price' | 'time-listed' | 'watchers' | 'views'
+
+function descendingNullable(left: number | null | undefined, right: number | null | undefined): number {
+  const a = typeof left === 'number' && Number.isFinite(left) ? left : null
+  const b = typeof right === 'number' && Number.isFinite(right) ? right : null
+  if (a === null && b === null) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return b - a
+}
+
+/** Sort vaulted cards with listed cards first, then by the selected option. */
+export function sortPsaVaultedCards(items: readonly PsaVaultedCard[], sort: PsaVaultedSort): PsaVaultedCard[] {
+  return [...items].sort((a, b) => {
+    if (a.listed !== b.listed) return a.listed ? -1 : 1
+    let compared = 0
+    if (sort === 'listing-price') compared = descendingNullable(a.listingPrice, b.listingPrice)
+    else if (sort === 'time-listed') compared = descendingNullable(a.listedAt, b.listedAt)
+    else if (sort === 'watchers') compared = descendingNullable(a.totalWatchers, b.totalWatchers)
+    else compared = descendingNullable(a.views24h, b.views24h)
+
+    if (compared !== 0) return compared
+    if (!a.listed && !b.listed) {
+      const purchase = descendingNullable(a.purchasePrice, b.purchasePrice)
+      if (purchase !== 0) return purchase
+    } else if (sort !== 'listing-price') {
+      const listing = descendingNullable(a.listingPrice, b.listingPrice)
+      if (listing !== 0) return listing
+    }
+    return a.name.localeCompare(b.name)
+  })
 }
 
 /** Prefix an item title with its grading company and grade, such as "PSA 10" or "BGS 8.5". */

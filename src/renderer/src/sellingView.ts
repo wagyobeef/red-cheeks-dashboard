@@ -1,5 +1,6 @@
 import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
-import type { ListedCard, PaymentLabel, PendingSale, SellingSnapshot, ShipmentCard, UnlistedCard } from '../../shared/fanaticsSelling'
+import type { ListedCard, ListedCardSort, PaymentLabel, PendingSale, SellingSnapshot, ShipmentCard, UnlistedCard } from '../../shared/fanaticsSelling'
+import { sortListedCards } from '../../shared/fanaticsSelling'
 import { formatCount, formatUsd } from '../../shared/present'
 
 type Banner = { text: string; tone: 'info' | 'error' }
@@ -12,6 +13,26 @@ let busy: Busy = null
 let banner: Banner | null = null
 let steps: LoadStep[] = []
 let progressToken = 0
+const LISTED_SORT_KEY = 'fanatics-listed-sort'
+
+function loadListedSort(): ListedCardSort {
+  try {
+    return localStorage.getItem(LISTED_SORT_KEY) === 'time-listed' ? 'time-listed' : 'listing-price'
+  } catch {
+    return 'listing-price'
+  }
+}
+
+let listedSort: ListedCardSort = loadListedSort()
+
+function saveListedSort(sort: ListedCardSort): void {
+  listedSort = sort
+  try {
+    localStorage.setItem(LISTED_SORT_KEY, sort)
+  } catch {
+    // Keep the choice for this session if storage is unavailable.
+  }
+}
 
 export function bindSelling(render: () => void): void {
   requestRender = render
@@ -241,7 +262,38 @@ function tableCard(title: string, summary: string, sectionClass: string, headers
 }
 
 function listedCard(items: ListedCard[]): HTMLElement {
-  return tableCard('Listed cards', `${cardsLabel(items.length)} listed`, 'sell-listed', ['Item', 'Cert', 'Guide price', 'Purchase', 'Listing', 'Margin', 'Favorites', 'Days listed', 'Days owned'], items.map(listedRow))
+  const card = tableCard(
+    'Listed cards',
+    `${cardsLabel(items.length)} listed`,
+    'sell-listed',
+    ['Item', 'Cert', 'Guide price', 'Purchase', 'Listing', 'Margin', 'Favorites', 'Days listed', 'Days owned'],
+    sortListedCards(items, listedSort).map(listedRow)
+  )
+  const title = card.querySelector('h2')
+  const header = el('div', 'card-header')
+  if (title) {
+    title.replaceWith(header)
+    header.append(title)
+  }
+
+  const select = el('select', 'platform listed-sort')
+  select.setAttribute('aria-label', 'Sort listed cards')
+  select.title = 'Sort listed cards'
+  for (const option of [
+    { value: 'listing-price', label: 'Listing price' },
+    { value: 'time-listed', label: 'Time listed' }
+  ] as const) {
+    const node = el('option', undefined, option.label)
+    node.value = option.value
+    node.selected = listedSort === option.value
+    select.append(node)
+  }
+  select.addEventListener('change', () => {
+    saveListedSort(select.value === 'time-listed' ? 'time-listed' : 'listing-price')
+    requestRender()
+  })
+  header.append(select)
+  return card
 }
 
 function pendingCard(board: Extract<SellingSnapshot, { status: 'ready' }>): HTMLElement {

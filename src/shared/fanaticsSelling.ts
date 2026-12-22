@@ -7,6 +7,8 @@ export type ListingRef = {
   listingType: string | null
   slug: string
   listedDay: number | null
+  /** Listing time reported by Fanatics, in milliseconds, including the time of day. */
+  listedAt?: number | null
   price: number | null
   favorites: number | null
   backOffice: boolean
@@ -47,6 +49,8 @@ export type ListedCard = {
   favorites: number | null
   daysListed: number | null
   daysOwned: number | null
+  /** Listing time reported by Fanatics, in milliseconds, including the time of day. */
+  listedAt?: number | null
 }
 
 export type PendingSale = {
@@ -192,6 +196,16 @@ export function calendarDay(value: unknown): number | null {
   return Number.isFinite(ms) ? pacificDayIndex(ms) : null
 }
 
+/** Full listing timestamp from Fanatics `insertedAt`, so listings on the same day keep their order by time. */
+export function listingTimestamp(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value > 1e12 ? value : value > 1e9 ? value * 1000 : null
+  }
+  if (typeof value !== 'string' || !value.trim()) return null
+  const ms = Date.parse(value.trim())
+  return Number.isFinite(ms) ? ms : null
+}
+
 export function formatFanaticsDate(dayIndex: number): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'UTC',
@@ -236,6 +250,7 @@ function listingRef(value: unknown, backOffice: boolean): ListingRef | null {
     listingType: text(record.listingType) || null,
     slug: text(record.slug),
     listedDay: calendarDay(record.insertedAt),
+    listedAt: listingTimestamp(record.insertedAt),
     price: listingPrice(record),
     favorites: whole(record.favoritedCount),
     backOffice
@@ -378,6 +393,28 @@ function matchCard(sale: SoldRecord, cards: readonly VaultCard[]): VaultCard | n
   return titled.length === 1 ? titled[0] : null
 }
 
+export type ListedCardSort = 'listing-price' | 'time-listed'
+
+/** Sort listed cards by listing price, highest first, or by time listed, most recent first. */
+export function sortListedCards(items: readonly ListedCard[], sort: ListedCardSort): ListedCard[] {
+  const sorted = [...items]
+  if (sort === 'time-listed') {
+    sorted.sort((a, b) => {
+      const leftTime = typeof a.listedAt === 'number' ? a.listedAt : null
+      const rightTime = typeof b.listedAt === 'number' ? b.listedAt : null
+      if (leftTime !== null && rightTime !== null && leftTime !== rightTime) return rightTime - leftTime
+      if ((leftTime === null) !== (rightTime === null)) return leftTime === null ? 1 : -1
+      const left = a.daysListed ?? Number.POSITIVE_INFINITY
+      const right = b.daysListed ?? Number.POSITIVE_INFINITY
+      if (leftTime === null && rightTime === null && left !== right) return left - right
+      return byPriceThenName<ListedCard>((item) => item.listingPrice)(a, b)
+    })
+    return sorted
+  }
+  sorted.sort(byPriceThenName((item) => item.listingPrice))
+  return sorted
+}
+
 function byPriceThenName<T extends { name: string }>(price: (item: T) => number | null): (a: T, b: T) => number {
   return (a, b) => {
     const left = price(a) ?? Number.NEGATIVE_INFINITY
@@ -463,7 +500,8 @@ export function buildSellingBoard(
       guidePrice: card.guidePrice,
       favorites: listing.favorites,
       daysListed: daysBetween(listing.listedDay, today),
-      daysOwned: daysBetween(card.acquiredDay, today)
+      daysOwned: daysBetween(card.acquiredDay, today),
+      listedAt: listing.listedAt ?? null
     })
   }
 

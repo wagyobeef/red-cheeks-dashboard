@@ -93,6 +93,7 @@ const api = {
     ipcRenderer.invoke('gixen:session'),
   getEbayAuctionsBoard: (input: { refresh: boolean }): Promise<EbayAuctionsSnapshot> =>
     ipcRenderer.invoke('gixen:board', input),
+  refreshEbayWatchlist: (): Promise<EbayAuctionsSnapshot> => ipcRenderer.invoke('gixen:refresh-watchlist'),
   saveGixenConnection: (input: { username: string; password: string }): Promise<ActionResult> =>
     ipcRenderer.invoke('gixen:save', input),
   signInToGixen: (): Promise<ActionResult> => ipcRenderer.invoke('gixen:sign-in'),

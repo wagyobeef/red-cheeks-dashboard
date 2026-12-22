@@ -24,6 +24,7 @@ export type PsaVaultItem = {
   gradeValue?: string | null
   specId?: number | null
   certIssuer?: number | null
+  gradingCompany?: string | null
   /** Cost PSA attached to the item, such as a purchase from the PSA eBay store. */
   costBasis?: number | null
 }
@@ -37,6 +38,9 @@ export type PsaSoldItem = {
   /** Sale / listing price at which the card sold. */
   listingPrice?: number | null
   costBasis?: number | null
+  gradeValue?: string | null
+  gradingCompany?: string | null
+  certIssuer?: number | null
 }
 
 export type PsaVaultedCard = {
@@ -553,6 +557,9 @@ export function buildPsaSellingBoard(
         greenValue: existing.greenValue ?? item.greenValue ?? null,
         partnerOffer: existing.partnerOffer ?? item.partnerOffer ?? null,
         costBasis: existing.costBasis ?? item.costBasis ?? null,
+        gradeValue: existing.gradeValue ?? item.gradeValue ?? null,
+        gradingCompany: existing.gradingCompany ?? item.gradingCompany ?? null,
+        certIssuer: existing.certIssuer ?? item.certIssuer ?? null,
         views24h: existing.views24h ?? item.views24h ?? null,
         totalWatchers: existing.totalWatchers ?? item.totalWatchers ?? null,
         watchers1d: existing.watchers1d ?? item.watchers1d ?? null,
@@ -698,14 +705,44 @@ export function buildPsaSellingBoard(
     compsUpdatedAt: null,
     compsApiKeySaved: false,
     compsError: null,
-    vaulted: rows,
-    inbound: inboundRows,
-    pending: pendingRows
+    vaulted: rows.map((row) => {
+      const source = cards.find((card) => card.id === row.id)
+      return source ? { ...row, name: psaTitleWithGrade(row.name, source) } : row
+    }),
+    inbound: inboundRows.map((row) => {
+      const source = inboundOnly.find((card) => card.id === row.id)
+      return source ? { ...row, name: psaTitleWithGrade(row.name, source) } : row
+    }),
+    pending: pendingRows.map((row) => {
+      const source = pendingSource.find((item) => item.id === row.id)
+      return source ? { ...row, name: psaTitleWithGrade(row.name, source) } : row
+    })
   }
 }
 
 function finiteCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null
+}
+
+const GRADING_COMPANIES: Record<number, string> = {
+  1: 'PSA',
+  3: 'BGS',
+  6: 'CGC'
+}
+
+/** Prefix an item title with its grading company and grade, such as "PSA 10" or "BGS 8.5". */
+export function psaTitleWithGrade(
+  name: string,
+  item: { gradingCompany?: string | null; gradeValue?: string | null; certIssuer?: number | null }
+): string {
+  const company =
+    item.gradingCompany?.trim() ||
+    (item.certIssuer != null ? GRADING_COMPANIES[item.certIssuer] ?? '' : '')
+  const grade = item.gradeValue?.trim() ?? ''
+  const prefix = [company, grade].filter(Boolean).join(' ')
+  if (!prefix) return name
+  if (name === prefix || name.startsWith(`${prefix} `)) return name
+  return `${prefix} ${name}`.trim()
 }
 
 /** Use a saved purchase price when the user entered or cleared one. Otherwise use the cost PSA attached. */

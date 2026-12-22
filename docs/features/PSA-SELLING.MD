@@ -30,7 +30,7 @@ We have a place to save our API key for Comps API. The key should be stored **pr
 
 Cards that are stored in the PSA vault. For each card, we want to display the following information:
 
-- Item name (link to eBay listing next to it)
+- Item name (prefixed by grading co. (e.g. PSA, CGC, or BGS) and grade, link to eBay listing next to it)
 - Cert (certification ID of the slab)
 - Purchase price (as input so it can be self-reported)
 - Green value (Cardladder price)

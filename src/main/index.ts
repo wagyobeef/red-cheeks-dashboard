@@ -25,6 +25,7 @@ import {
   createEbaySnipe,
   deleteEbaySnipe,
   ebayAuctionsBoard,
+  refreshEbayWatchlist,
   purgeOldEbaySnipes,
   getGixenConnectionState,
   openEbayListing,
@@ -292,6 +293,14 @@ function registerIpc(): void {
       return await ebayAuctionsBoard(requestedRefresh(input), progressReport(event.sender, 'gixen:progress'))
     } catch (error) {
       return { status: 'error' as const, message: userMessage(error, 'Gixen could not be read.') }
+    }
+  })
+
+  ipcMain.handle('gixen:refresh-watchlist', async () => {
+    try {
+      return await refreshEbayWatchlist()
+    } catch (error) {
+      return { status: 'error' as const, message: userMessage(error, 'The eBay watchlist could not be refreshed.') }
     }
   })
 

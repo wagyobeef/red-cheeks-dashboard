@@ -339,14 +339,9 @@ function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
   const requests = ready ? formatCount(ready.compsRequestsThisMonth) : '0'
   const updatedAt = ready?.compsUpdatedAt ?? null
   const status = el('div', 'comps-status')
-  status.append(el('p', 'note', `${requests} Comps API ${ready?.compsRequestsThisMonth === 1 ? 'request' : 'requests'} this month`))
-  status.append(
-    el(
-      'p',
-      'note',
-      updatedAt ? `Comps API updated ${formatLikesCheckedAt(updatedAt)}` : 'Comps API not updated yet'
-    )
-  )
+  const requestLabel = ready?.compsRequestsThisMonth === 1 ? 'request' : 'requests'
+  const updatedLabel = updatedAt ? formatLikesCheckedAt(updatedAt) : '—'
+  status.append(el('p', 'note', `${requests} ${requestLabel} this month, last updated ${updatedLabel}`))
   header.append(status)
   card.append(header)
   card.append(el('p', 'note bid-note', `${cardsLabel(items.length)} in vault · listed cards first`))

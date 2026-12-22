@@ -220,6 +220,13 @@ export async function ebayAuctionsBoard(refresh: boolean, report: Report = quiet
   }
 }
 
+/** Reload only the eBay watchlist, keeping the Gixen snipes already loaded. */
+export async function refreshEbayWatchlist(): Promise<EbayAuctionsSnapshot> {
+  if (!hasStoredGixenSession()) return { status: 'signed-out' }
+  if (!cache) cache = await loadSnipes(quiet)
+  return await boardFrom(cache, quiet, true)
+}
+
 export async function updateEbaySnipe(input: unknown): Promise<EbayAuctionsSnapshot> {
   const { id, scheduledBid } = parseEbaySnipeUpdate(input)
   if (!hasStoredGixenSession()) return { status: 'signed-out' }

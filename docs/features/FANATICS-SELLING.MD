@@ -42,7 +42,15 @@ Cards that are currently listed on the Fanatics Marketplace. For each card, we w
 - Favorites: number of favorites the listing has
 - Days since listing
 - Days since acquisition
-  At the top of the section, we display the number of cards listed.
+
+At the top of the section, we display the number of cards listed.
+
+At the top right of the card, we will have a selector for choosing how the listed cards will be sorted. Options for sorting include:
+
+- Listing price (from highest to lowest)
+- Time listed (from most recent to oldest)
+
+The sorting option selected should be persisted.
 
 ### Pending sales
 

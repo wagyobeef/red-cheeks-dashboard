@@ -8,6 +8,7 @@ import {
   parsePsaSoldItems,
   parsePsaVaultItems,
   psaCardUrl,
+  psaTitleWithGrade,
   psaConsignmentFee,
   psaProjectedPayout,
   vaultedDaysByCertFromCsv,
@@ -295,5 +296,37 @@ describe('buildPsaSellingBoard', () => {
         ['i2', '333', 10]
       ]
     )
+  })
+
+  it('puts the grading company and grade before titles in every PSA Selling list', () => {
+    assert.equal(psaTitleWithGrade('Charizard', { gradingCompany: 'PSA', gradeValue: '10' }), 'PSA 10 Charizard')
+    assert.equal(psaTitleWithGrade('Mudkip', { gradingCompany: 'BGS', gradeValue: '8.5' }), 'BGS 8.5 Mudkip')
+    assert.equal(psaTitleWithGrade('Pikachu', { certIssuer: 6, gradeValue: '10 Gem Mint' }), 'CGC 10 Gem Mint Pikachu')
+    assert.equal(psaTitleWithGrade('Ungraded', { gradingCompany: 'VIH', gradeValue: null }), 'VIH Ungraded')
+    assert.equal(psaTitleWithGrade('Plain', {}), 'Plain')
+
+    const board = buildPsaSellingBoard(
+      [item({ id: 'v1', name: 'Charizard', gradingCompany: 'PSA', gradeValue: '10' })],
+      [],
+      [
+        {
+          id: 'p1',
+          name: 'Mudkip',
+          proceeds: 20,
+          status: 'Processing Payout',
+          gradingCompany: 'BGS',
+          gradeValue: '8.5'
+        }
+      ],
+      {},
+      NOW,
+      null,
+      [item({ id: 'i1', name: 'Lugia', gradingCompany: 'CGC', gradeValue: '8' })]
+    )
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    assert.equal(board.vaulted[0]?.name, 'PSA 10 Charizard')
+    assert.equal(board.inbound[0]?.name, 'CGC 8 Lugia')
+    assert.equal(board.pending[0]?.name, 'BGS 8.5 Mudkip')
   })
 })

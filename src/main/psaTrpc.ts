@@ -77,6 +77,7 @@ export function parseCollectorsCollectible(raw: unknown): (PsaVaultItem & { ebay
     listed,
     ebayItemId,
     gradeValue: text(record.gradeValue) || null,
+    gradingCompany: text(record.gradingCompany) || null,
     specId,
     certIssuer: Number.isFinite(issuerCode) && issuerCode > 0 ? issuerCode : null,
     costBasis: money(record.costBasis)
@@ -249,6 +250,7 @@ export function parseCollectorsSoldCollectible(raw: unknown): PsaSoldItem | null
   const id = text(record.id)
   if (!id) return null
   const payment = record.marketplacePaymentStatus
+  const issuerCode = Number(record.gradingCompanyCode)
   const status =
     payment === 2 || payment === '2' || text(payment).toUpperCase() === 'AWAITING_PAYOUT'
       ? 'Processing Payout'
@@ -260,7 +262,10 @@ export function parseCollectorsSoldCollectible(raw: unknown): PsaSoldItem | null
     status,
     certNumber: text(record.certNumber) || null,
     listingPrice: money(record.marketplacePrice) ?? money(record.marketplaceStartingPrice),
-    costBasis: money(record.costBasis)
+    costBasis: money(record.costBasis),
+    gradeValue: text(record.gradeValue) || null,
+    gradingCompany: text(record.gradingCompany) || null,
+    certIssuer: Number.isFinite(issuerCode) && issuerCode > 0 ? issuerCode : null
   }
 }
 
@@ -437,7 +442,10 @@ export async function fetchPsaCollection(accessToken: string): Promise<{
         ebayItemId: item.ebayItemId,
         url: item.url || existing.url,
         vaultedDay: existing.vaultedDay ?? item.vaultedDay,
-        costBasis: existing.costBasis ?? item.costBasis ?? null
+        costBasis: existing.costBasis ?? item.costBasis ?? null,
+        gradeValue: existing.gradeValue ?? item.gradeValue ?? null,
+        gradingCompany: existing.gradingCompany ?? item.gradingCompany ?? null,
+        certIssuer: existing.certIssuer ?? item.certIssuer ?? null
       })
     } else {
       byId.set(item.id, { ...item, listed: true })

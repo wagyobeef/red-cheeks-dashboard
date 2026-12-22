@@ -182,7 +182,10 @@ function withCachedComps(items: CacheItem[]): PsaVaultItem[] {
       totalWatchers: cached?.totalWatchers ?? null,
       watchers1d: cached?.watchers1d ?? null,
       watchers7d: cached?.watchers7d ?? null,
-      costBasis: item.costBasis ?? null
+      costBasis: item.costBasis ?? null,
+      gradeValue: item.gradeValue ?? null,
+      gradingCompany: item.gradingCompany ?? null,
+      certIssuer: item.certIssuer ?? null
     }
   })
 }
@@ -205,7 +208,10 @@ function boardFrom(cacheData: Cache): PsaSellingSnapshot {
       listed: false,
       ebayItemId: null,
       certNumber: item.certNumber || null,
-      costBasis: item.costBasis ?? null
+      costBasis: item.costBasis ?? null,
+      gradeValue: item.gradeValue ?? null,
+      gradingCompany: item.gradingCompany ?? null,
+      certIssuer: item.certIssuer ?? null
     }))
   )
   if (board.status !== 'ready') return board

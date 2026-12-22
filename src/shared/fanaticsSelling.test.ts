@@ -9,7 +9,9 @@ import {
   parseSaleOrdersPage,
   pendingPayment,
   salePriceDollars,
+  sortListedCards,
   twoMonthsAgoDay,
+  type ListedCard,
   type SoldRecord,
   type VaultCard
 } from './fanaticsSelling'
@@ -298,5 +300,63 @@ describe('fanatics selling', () => {
       ['Recent sale']
     )
     assert.equal(board.pendingSalesTotal, 40)
+  })
+})
+
+describe('listed card sorting', () => {
+  function listed(name: string, listingPrice: number | null, daysListed: number | null, listedAt: number | null = null): ListedCard {
+    return {
+      listedAt,
+      id: name,
+      name,
+      url: '',
+      cert: null,
+      purchasePrice: null,
+      listingPrice,
+      margin: null,
+      guidePrice: null,
+      favorites: null,
+      daysListed,
+      daysOwned: null
+    }
+  }
+
+  it('sorts by listing price from highest to lowest and by time listed from most recent to oldest', () => {
+    const items = [
+      listed('Older expensive', 300, 20),
+      listed('Recent cheap', 50, 1),
+      listed('Middle', 100, 8),
+      listed('Unknown listing date', 200, null),
+      listed('Same day as middle', 90, 8)
+    ]
+    assert.deepEqual(
+      sortListedCards(items, 'listing-price').map((item) => item.name),
+      ['Older expensive', 'Unknown listing date', 'Middle', 'Same day as middle', 'Recent cheap']
+    )
+    assert.deepEqual(
+      sortListedCards(items, 'time-listed').map((item) => item.name),
+      ['Recent cheap', 'Middle', 'Same day as middle', 'Older expensive', 'Unknown listing date']
+    )
+    assert.deepEqual(
+      items.map((item) => item.name),
+      ['Older expensive', 'Recent cheap', 'Middle', 'Unknown listing date', 'Same day as middle']
+    )
+  })
+
+  it('orders listings from the same day by the time Fanatics reported, ahead of listing price', () => {
+    const morning = Date.parse('2026-12-19T09:00:00Z')
+    const afternoon = Date.parse('2026-12-19T15:30:00Z')
+    const evening = Date.parse('2026-12-19T21:45:00Z')
+    const previousDay = Date.parse('2026-12-18T23:00:00Z')
+    const items = [
+      listed('Morning expensive', 900, 3, morning),
+      listed('Evening cheap', 100, 3, evening),
+      listed('Afternoon', 400, 3, afternoon),
+      listed('Previous day expensive', 1200, 4, previousDay)
+    ]
+    assert.deepEqual(
+      sortListedCards(items, 'time-listed').map((item) => item.name),
+      ['Evening cheap', 'Afternoon', 'Morning expensive', 'Previous day expensive']
+    )
   })
 })

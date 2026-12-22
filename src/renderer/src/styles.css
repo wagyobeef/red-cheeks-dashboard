@@ -131,6 +131,10 @@ button.nav-item.is-selected {
   margin-top: 0;
 }
 
+.listed-sort {
+  flex: none;
+}
+
 select.platform {
   appearance: none;
   padding: 6px 28px 6px 12px;
@@ -642,6 +646,7 @@ button.secondary:disabled {
 
 .comps-status .note {
   margin: 0;
+  white-space: nowrap;
 }
 
 .bid-section.sell-psa-vaulted .bid-figure {
@@ -694,6 +699,7 @@ button.secondary:disabled {
   height: 15px;
 }
 
+.icon-button.is-spinning svg,
 .bid-section.sell-psa-vaulted .likes-refresh.is-spinning svg {
   animation: likes-refresh-spin 0.8s linear infinite;
 }

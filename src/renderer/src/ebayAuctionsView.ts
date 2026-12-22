@@ -29,6 +29,7 @@ let banner: Banner | null = null
 let steps: LoadStep[] = []
 let progressToken = 0
 const pendingIds = new Set<string>()
+let refreshingWatchlist = false
 
 export function bindEbayAuctions(render: () => void): void {
   requestRender = render
@@ -349,7 +350,19 @@ function watchlistCard(
   watchlistMessage: string | null
 ): HTMLElement {
   const card = el('section', 'card wide')
-  card.append(el('h2', undefined, 'Watchlist'))
+  const header = el('div', 'card-header')
+  header.append(el('h2', undefined, 'Watchlist'))
+  const refresh = el('button', refreshingWatchlist ? 'icon-button is-spinning' : 'icon-button')
+  refresh.type = 'button'
+  refresh.setAttribute('aria-label', 'Refresh watchlist')
+  refresh.title = 'Refresh watchlist'
+  refresh.disabled = busy !== null || refreshingWatchlist
+  refresh.append(refreshIcon())
+  refresh.addEventListener('click', () => {
+    void refreshWatchlist()
+  })
+  header.append(refresh)
+  card.append(header)
   if (!ebaySignedIn || items.length === 0) {
     card.append(
       el(
@@ -696,6 +709,26 @@ async function signOutEbayApi(): Promise<void> {
     ? { text: 'Signed out of the eBay API.', tone: 'info' }
     : { text: result.message, tone: 'error' }
   await loadEbayAuctions(true)
+}
+
+async function refreshWatchlist(): Promise<void> {
+  if (!window.redCheeks?.refreshEbayWatchlist || refreshingWatchlist) return
+  refreshingWatchlist = true
+  requestRender()
+  try {
+    const next = await window.redCheeks.refreshEbayWatchlist()
+    if (next.status === 'error') {
+      banner = { text: next.message, tone: 'error' }
+    } else {
+      snapshot = next
+      banner = null
+    }
+  } catch {
+    banner = { text: 'The eBay watchlist could not be refreshed.', tone: 'error' }
+  } finally {
+    refreshingWatchlist = false
+    requestRender()
+  }
 }
 
 export async function loadEbayAuctions(refresh: boolean): Promise<void> {

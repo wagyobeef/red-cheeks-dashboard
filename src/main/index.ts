@@ -37,6 +37,7 @@ import {
 import {
   altBoard,
   hasStoredAltSession,
+  openAltCertPage,
   openAltListing,
   parseAltUpdate,
   parseAltWatch,
@@ -51,6 +52,7 @@ import {
   fanaticsBoard,
   hasStoredFanaticsSession,
   openFanaticsListing,
+  parseFanaticsItemOpen,
   parseFanaticsUpdate,
   parseFanaticsWatch,
   signInToFanatics,
@@ -58,6 +60,8 @@ import {
   toggleFanaticsWatch,
   updateFanaticsItem
 } from './fanatics'
+import { cardLadderConnection, clearCardLadderLogin, openCardLadderCertPage, saveCardLadderLogin } from './cardLadder'
+import { fanaticsChromeSite, focusSignedInChrome } from './fanaticsChrome'
 import { getAccessToken, readWorkbook, signIn } from './google'
 import { getInventoryOverview, parsePhysicalUpdate, updatePhysicalInventory } from './inventory'
 import { clearRefreshToken, getConnectionState, getSecrets, saveConnection } from './store'
@@ -221,6 +225,54 @@ function registerIpc(): void {
       return { ok: true as const }
     } catch (error) {
       return { ok: false as const, message: userMessage(error, 'That Fanatics listing could not be opened.') }
+    }
+  })
+
+  ipcMain.handle('fanatics:open-item', async (_event, input: unknown) => {
+    try {
+      const item = parseFanaticsItemOpen(input)
+      await openFanaticsListing(item.url)
+      if (!item.certNumber) {
+        return { ok: false as const, message: 'This lot has no cert ID for Card Ladder and Alt.' }
+      }
+      const failures: string[] = []
+      await openAltCertPage(item.certNumber).catch((error: unknown) => {
+        failures.push(userMessage(error, 'The Alt cert page could not be opened.'))
+      })
+      await openCardLadderCertPage(item.certNumber, item.grader).catch((error: unknown) => {
+        failures.push(userMessage(error, 'The Card Ladder cert page could not be opened.'))
+      })
+      await focusSignedInChrome(fanaticsChromeSite, item.url).catch((error: unknown) => {
+        logSafe(error)
+      })
+      if (failures.length > 0) return { ok: false as const, message: failures.join(' ') }
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'That Fanatics listing could not be opened.') }
+    }
+  })
+
+  ipcMain.handle('cardladder:connection', () => cardLadderConnection())
+
+  ipcMain.handle('cardladder:save', (_event, input: unknown) => {
+    try {
+      const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+      saveCardLadderLogin({
+        email: typeof record.email === 'string' ? record.email : '',
+        password: typeof record.password === 'string' ? record.password : ''
+      })
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'Card Ladder login could not be saved.') }
+    }
+  })
+
+  ipcMain.handle('cardladder:clear', async () => {
+    try {
+      await clearCardLadderLogin()
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'Card Ladder login could not be cleared.') }
     }
   })
 

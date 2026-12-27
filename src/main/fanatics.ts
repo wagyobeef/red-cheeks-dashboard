@@ -83,6 +83,10 @@ const BIDS_QUERY = `
               lastWindowWhenBidWasReceived
             }
             currentBid { amountInCents currency }
+            vaultItem {
+              gradeCert
+              gradingService { name }
+            }
           }
         }
         total
@@ -128,6 +132,10 @@ const WATCHLIST_QUERY = `
               lastWindowWhenBidWasReceived
             }
             currentBid { amountInCents currency }
+            vaultItem {
+              gradeCert
+              gradingService { name }
+            }
           }
         }
         total
@@ -686,6 +694,20 @@ export async function openFanaticsListing(url: string): Promise<void> {
   const refresh = readStoredRefreshToken()
   if (!refresh) throw new UserFacingError('Sign in again to Fanatics Collect.')
   await openSignedInChrome(url, [chromeCookie(ACCESS_COOKIE, access), chromeCookie(REFRESH_COOKIE, refresh)])
+}
+
+export function parseFanaticsItemOpen(input: unknown): {
+  url: string
+  certNumber: string | null
+  grader: string | null
+} {
+  if (typeof input !== 'object' || input === null) throw new UserFacingError('That Fanatics listing could not be opened.')
+  const record = input as Record<string, unknown>
+  const url = typeof record.url === 'string' ? record.url : ''
+  if (!isFanaticsCardUrl(url)) throw new UserFacingError('That Fanatics listing could not be opened.')
+  const certNumber = typeof record.certNumber === 'string' ? record.certNumber : null
+  const grader = typeof record.grader === 'string' ? record.grader : null
+  return { url, certNumber, grader }
 }
 
 function delay(ms: number): Promise<void> {

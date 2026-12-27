@@ -38,6 +38,16 @@ const api = {
   toggleFanaticsWatch: (input: { id: string; watching: boolean }): Promise<FanaticsSnapshot> =>
     ipcRenderer.invoke('fanatics:watch', input),
   openFanaticsListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('fanatics:open', url),
+  openFanaticsItemPages: (input: {
+    url: string
+    certNumber: string | null
+    grader: string | null
+  }): Promise<ActionResult> => ipcRenderer.invoke('fanatics:open-item', input),
+  getCardLadderConnection: (): Promise<{ email: string; hasPassword: boolean }> =>
+    ipcRenderer.invoke('cardladder:connection'),
+  saveCardLadderConnection: (input: { email: string; password: string }): Promise<ActionResult> =>
+    ipcRenderer.invoke('cardladder:save', input),
+  clearCardLadderConnection: (): Promise<ActionResult> => ipcRenderer.invoke('cardladder:clear'),
   getFanaticsSelling: (input: { refresh: boolean }): Promise<SellingSnapshot> => ipcRenderer.invoke('fanatics:selling', input),
   onFanaticsProgress: (listener: (step: LoadStep) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {

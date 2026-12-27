@@ -47,6 +47,7 @@ The application consists of a persistent dashboard with separate tools accessibl
 - Watched lots that have no bid appear in a Watching section of up to 20 lots. A heart on each row watches or unwatches that lot on Fanatics
 - The Fanatics Selling tab shows the cards in the Fanatics vault: FanCash, card count, value in vault, value pending shipment, pending sales, and a total value that includes all of those, plus listed cards, sales waiting on payment, cards being shipped back, and unlisted cards
 - Sign-in happens on Fanatics Collect's own page. The session token stays on this Mac and is shared by Auctions and Selling. It is used to read the account, watch or unwatch a lot, and to open a card in Chrome already signed in
+- Clicking a Fanatics auction item name opens that listing and the Card Ladder and Alt pages for the lot's cert as tabs in the same Chrome window. The Alt tab uses the same Alt session as Alt Auctions and Alt Selling. Card Ladder email and password can be saved on the Fanatics Auctions tab; the password is encrypted on this Mac. Alt can also be signed in from the Fanatics Auctions tab.
 
 ### Alt Auctions
 

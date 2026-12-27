@@ -44,6 +44,8 @@ function bid(overrides: Partial<ParsedBid> = {}): ParsedBid {
     watching: false,
     hasBid: true,
     listingType: 'WEEKLY',
+    certNumber: null,
+    grader: null,
     ...overrides
   }
 }
@@ -103,6 +105,26 @@ describe('fanatics bids', () => {
       ]
     )
     assert.equal(bids[0]?.url, fanaticsListingUrl('11111111-1111-1111-1111-111111111111', 'pikachu-psa-10'))
+  })
+
+  it('reads the cert and grader from a listing vault item', () => {
+    const bids = parseFanaticsListings({
+      data: {
+        collectCurrentUserV2: {
+          collectListings: {
+            edges: [
+              {
+                node: node({
+                  vaultItem: { gradeCert: '116890744', gradingService: { name: 'PSA' } }
+                })
+              }
+            ]
+          }
+        }
+      }
+    })
+    assert.equal(bids[0]?.certNumber, '116890744')
+    assert.equal(bids[0]?.grader, 'psa')
   })
 
   it('keeps today\u2019s weekly auction through Pacific midnight after it has closed', () => {
@@ -212,6 +234,14 @@ describe('fanatics bids', () => {
       ]
     )
     assert.equal(board.sections[0]?.items[0]?.marketPrice, 100)
+  })
+
+  it('keeps the cert on board items', () => {
+    const board = buildFanaticsBoard([bid({ certNumber: '116890744', grader: 'psa' })], {})
+    assert.equal(board.status, 'ready')
+    if (board.status !== 'ready') return
+    assert.equal(board.sections[0]?.items[0]?.certNumber, '116890744')
+    assert.equal(board.sections[0]?.items[0]?.grader, 'psa')
   })
 
   it('counts a won lot in the bid totals after it has ended', () => {

@@ -20,6 +20,11 @@ export type SignedInSite = {
   id: string
   host: string
   domain: string
+  extraHosts?: string[]
+}
+
+function cookieHosts(site: SignedInSite): string[] {
+  return [site.host, ...(site.extraHosts ?? [])]
 }
 
 export const fanaticsChromeSite: SignedInSite = {
@@ -44,7 +49,7 @@ function runtimeFor(site: SignedInSite): ChromeRuntime {
   return created
 }
 
-function enqueue(site: SignedInSite, task: () => Promise<void>): Promise<void> {
+function enqueue<T>(site: SignedInSite, task: () => Promise<T>): Promise<T> {
   const runtime = runtimeFor(site)
   const run = runtime.tail.then(task, task)
   runtime.tail = run.then(
@@ -261,41 +266,74 @@ async function listingSocket(site: SignedInSite, port: number): Promise<string> 
   return page.webSocketDebuggerUrl
 }
 
-function cookieParams(site: SignedInSite, cookie: ChromeCookie, hostOnly = false): Record<string, unknown> {
+function cookieParams(site: SignedInSite, cookie: ChromeCookie, host: string, hostOnly = false): Record<string, unknown> {
   return {
     name: cookie.name,
     value: cookie.value,
-    url: site.host,
+    url: host,
     path: cookie.path ?? '/',
     secure: cookie.secure ?? true,
     httpOnly: cookie.httpOnly ?? false,
     sameSite: cookie.sameSite ?? 'Lax',
     ...(!hostOnly && cookie.domain ? { domain: cookie.domain } : {}),
+    ...(!hostOnly && !cookie.domain && site.domain ? { domain: site.domain } : {}),
     ...(cookie.expires ? { expires: cookie.expires } : {})
   }
 }
 
+async function deleteCookie(socket: WebSocket, site: SignedInSite, name: string, path = '/'): Promise<void> {
+  for (const host of cookieHosts(site)) {
+    for (const domain of [site.domain, undefined]) {
+      try {
+        await command(socket, 'Network.deleteCookies', {
+          name,
+          url: host,
+          ...(domain ? { domain } : {}),
+          path
+        })
+      } catch (error) {
+        logSafe(error)
+      }
+    }
+  }
+}
+
 async function writeCookie(socket: WebSocket, site: SignedInSite, cookie: ChromeCookie): Promise<void> {
-  for (const domain of [cookie.domain, site.domain, undefined]) {
-    try {
-      await command(socket, 'Network.deleteCookies', {
-        name: cookie.name,
-        url: site.host,
-        ...(domain ? { domain } : {}),
-        path: cookie.path ?? '/'
-      })
-    } catch (error) {
-      logSafe(error)
+  for (const host of cookieHosts(site)) {
+    for (const domain of [cookie.domain, site.domain, undefined]) {
+      try {
+        await command(socket, 'Network.deleteCookies', {
+          name: cookie.name,
+          url: host,
+          ...(domain ? { domain } : {}),
+          path: cookie.path ?? '/'
+        })
+      } catch (error) {
+        logSafe(error)
+      }
     }
   }
 
   // Prefer Network.setCookie — Storage.* cookie APIs fail on some Chrome profiles
   // ("Browser context management is not supported").
-  for (const params of [cookieParams(site, cookie), cookieParams(site, cookie, true)]) {
-    const set = await command(socket, 'Network.setCookie', params)
-    if (set.success !== false) return
+  let kept = false
+  for (const host of cookieHosts(site)) {
+    for (const params of [cookieParams(site, cookie, host), cookieParams(site, cookie, host, true)]) {
+      const set = await command(socket, 'Network.setCookie', params)
+      if (set.success !== false) kept = true
+    }
   }
-  throw new Error('Chrome did not keep the saved session.')
+  if (!kept) throw new Error('Chrome did not keep the saved session.')
+}
+
+async function applyCookies(
+  socket: WebSocket,
+  cookieSite: SignedInSite,
+  cookies: ChromeCookie[],
+  clearCookies: string[]
+): Promise<void> {
+  for (const name of clearCookies) await deleteCookie(socket, cookieSite, name)
+  for (const cookie of cookies) await writeCookie(socket, cookieSite, cookie)
 }
 
 function activateProfileChrome(site: SignedInSite): void {
@@ -321,12 +359,19 @@ function activateProfileChrome(site: SignedInSite): void {
   }
 }
 
-async function showListing(site: SignedInSite, port: number, url: string, cookies: ChromeCookie[]): Promise<void> {
-  const socket = await connect(await listingSocket(site, port))
+async function showOnSocket(
+  site: SignedInSite,
+  socketUrl: string,
+  url: string,
+  cookies: ChromeCookie[],
+  cookieSite: SignedInSite,
+  clearCookies: string[]
+): Promise<string> {
+  const socket = await connect(socketUrl)
   try {
     await command(socket, 'Network.enable')
     await command(socket, 'Page.enable')
-    for (const cookie of cookies) await writeCookie(socket, site, cookie)
+    await applyCookies(socket, cookieSite, cookies, clearCookies)
     await command(socket, 'Page.navigate', { url })
     await command(socket, 'Page.bringToFront')
     try {
@@ -342,11 +387,29 @@ async function showListing(site: SignedInSite, port: number, url: string, cookie
     socket.close()
   }
   activateProfileChrome(site)
+  return socketUrl
 }
 
-async function openNow(site: SignedInSite, url: string, cookies: ChromeCookie[]): Promise<void> {
+async function showListing(
+  site: SignedInSite,
+  port: number,
+  url: string,
+  cookies: ChromeCookie[],
+  cookieSite: SignedInSite = site,
+  clearCookies: string[] = []
+): Promise<string> {
+  return showOnSocket(site, await listingSocket(site, port), url, cookies, cookieSite, clearCookies)
+}
+
+async function openNow(
+  site: SignedInSite,
+  url: string,
+  cookies: ChromeCookie[],
+  cookieSite: SignedInSite,
+  clearCookies: string[]
+): Promise<void> {
   try {
-    await showListing(site, await ensureChrome(site), url, cookies)
+    await showListing(site, await ensureChrome(site), url, cookies, cookieSite, clearCookies)
   } catch (error) {
     if (error instanceof UserFacingError) throw error
     logSafe(error)
@@ -389,12 +452,163 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+async function pageSocketFor(port: number, preferredUrl: string | null): Promise<{ socket: string; url: string }> {
+  const pages = (await listPages(port)).filter((page) => page.type === 'page' && page.webSocketDebuggerUrl)
+  const host = preferredUrl ? new URL(preferredUrl).hostname : null
+  const preferred = preferredUrl
+    ? pages.find((page) => page.url === preferredUrl) ??
+      pages.find((page) => typeof page.url === 'string' && page.url.startsWith(preferredUrl)) ??
+      [...pages].reverse().find((page) => typeof page.url === 'string' && host !== null && page.url.includes(host))
+    : null
+  const page = preferred ?? [...pages].reverse().find((page) => page.url && page.url !== 'about:blank') ?? pages[pages.length - 1]
+  if (!page?.webSocketDebuggerUrl) throw new Error('Chrome could not find the open page.')
+  return { socket: page.webSocketDebuggerUrl, url: page.url ?? '' }
+}
+
+export type ChromePageApi = {
+  open: (url: string, cookies?: ChromeCookie[]) => Promise<void>
+  evaluate: (expression: string) => Promise<unknown>
+  currentUrl: () => Promise<string>
+}
+
+export type ChromeOpenOptions = {
+  cookieSite?: SignedInSite
+  clearCookies?: string[]
+}
+
+export function withSignedInChrome<T>(
+  site: SignedInSite,
+  task: (page: ChromePageApi) => Promise<T>,
+  options: ChromeOpenOptions = {}
+): Promise<T> {
+  return enqueue(site, async () => {
+    const port = await ensureChrome(site)
+    const cookieSite = options.cookieSite ?? site
+    let activeUrl: string | null = null
+    let tabSocket: string | null = null
+    const api: ChromePageApi = {
+      open: async (url, cookies = []) => {
+        if (tabSocket) {
+          try {
+            tabSocket = await showOnSocket(site, tabSocket, url, cookies, cookieSite, options.clearCookies ?? [])
+          } catch (error) {
+            logSafe(error)
+            tabSocket = null
+          }
+        }
+        if (!tabSocket) tabSocket = await showListing(site, port, url, cookies, cookieSite, options.clearCookies ?? [])
+        activeUrl = url
+        const deadline = Date.now() + 8_000
+        while (Date.now() < deadline) {
+          const pages = await listPages(port)
+          if (pages.some((page) => page.url === url || (typeof page.url === 'string' && page.url.startsWith(url)))) break
+          await delay(150)
+        }
+      },
+      evaluate: async (expression) => {
+        const socketUrl = tabSocket ?? (await pageSocketFor(port, activeUrl)).socket
+        tabSocket = socketUrl
+        const socket = await connect(socketUrl)
+        try {
+          const result = await command(socket, 'Runtime.evaluate', {
+            expression,
+            awaitPromise: true,
+            returnByValue: true
+          })
+          const value = result.result
+          if (typeof value === 'object' && value !== null && 'value' in value) return (value as { value: unknown }).value
+          return null
+        } finally {
+          socket.close()
+        }
+      },
+      currentUrl: async () => {
+        if (tabSocket) {
+          const pages = await listPages(port)
+          const page = pages.find((entry) => entry.webSocketDebuggerUrl === tabSocket)
+          if (page?.url) {
+            activeUrl = page.url
+            return page.url
+          }
+        }
+        const target = await pageSocketFor(port, activeUrl)
+        return target.url
+      }
+    }
+    try {
+      return await task(api)
+    } catch (error) {
+      if (error instanceof UserFacingError) throw error
+      logSafe(error)
+      throw new UserFacingError('That listing could not be opened in Chrome.')
+    }
+  })
+}
+
 export function openSignedInChrome(
   url: string,
   cookies: ChromeCookie[],
-  site: SignedInSite = fanaticsChromeSite
+  site: SignedInSite = fanaticsChromeSite,
+  options: ChromeOpenOptions = {}
 ): Promise<void> {
-  return enqueue(site, () => openNow(site, url, cookies))
+  return enqueue(site, () => openNow(site, url, cookies, options.cookieSite ?? site, options.clearCookies ?? []))
+}
+
+export function focusSignedInChrome(site: SignedInSite, url: string): Promise<void> {
+  return enqueue(site, async () => {
+    try {
+      const port = await ensureChrome(site)
+      const target = await pageSocketFor(port, url)
+      const socket = await connect(target.socket)
+      try {
+        await command(socket, 'Page.bringToFront')
+        try {
+          const window = await command(socket, 'Browser.getWindowForTarget')
+          const windowId = window.windowId
+          if (typeof windowId === 'number') {
+            await command(socket, 'Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
+          }
+        } catch (error) {
+          logSafe(error)
+        }
+      } finally {
+        socket.close()
+      }
+      activateProfileChrome(site)
+    } catch (error) {
+      if (error instanceof UserFacingError) throw error
+      logSafe(error)
+      throw new UserFacingError('That listing could not be opened in Chrome.')
+    }
+  })
+}
+
+export function clearChromeCookies(profile: SignedInSite, cookieSite: SignedInSite, names: string[]): Promise<void> {
+  return enqueue(profile, async () => {
+    const known = [runtimeFor(profile).debugPort, readPort(profile), discoverProfilePort(profile)]
+    let port: number | null = null
+    for (const candidate of known) {
+      if (candidate !== null && (await isDebuggableChrome(candidate))) {
+        port = candidate
+        break
+      }
+    }
+    if (port === null || names.length === 0) return
+    try {
+      const pages = (await listPages(port)).filter((page) => page.type === 'page' && page.webSocketDebuggerUrl)
+      const page = pages.find((entry) => entry.url && entry.url !== 'about:blank') ?? pages[0]
+      if (!page?.webSocketDebuggerUrl) return
+      const socket = await connect(page.webSocketDebuggerUrl)
+      try {
+        await command(socket, 'Network.enable')
+        for (const name of names) await deleteCookie(socket, cookieSite, name)
+      } finally {
+        socket.close()
+      }
+    } catch (error) {
+      logSafe(error)
+    }
+  })
 }
 
 export function closeSignedInChrome(site: SignedInSite = fanaticsChromeSite): Promise<void> {

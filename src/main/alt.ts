@@ -14,8 +14,22 @@ import {
   type AltSnapshot,
   type ParsedAltLot
 } from '../shared/alt'
+import {
+  altCertResearchUrl,
+  altCertSearchUrl,
+  isAltCertUrl,
+  normalizeGradeCert,
+  parseAltCertAssetId
+} from '../shared/certPages'
 import { parseMarketPrice, tokenExpired, tokenExpiry, type LoadStep } from '../shared/fanatics'
-import { closeSignedInChrome, openSignedInChrome, type ChromeCookie, type SignedInSite } from './fanaticsChrome'
+import {
+  clearChromeCookies,
+  closeSignedInChrome,
+  fanaticsChromeSite,
+  openSignedInChrome,
+  type ChromeCookie,
+  type SignedInSite
+} from './fanaticsChrome'
 import { UserFacingError, logSafe } from './errors'
 import {
   clearStoredAltSession,
@@ -38,11 +52,14 @@ const WATCH_BATCH = 25
 const BROWSER_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-const altChromeSite: SignedInSite = {
+export const altChromeSite: SignedInSite = {
   id: 'alt',
-  host: 'https://www.alt.xyz',
-  domain: '.alt.xyz'
+  host: 'https://alt.xyz',
+  domain: '.alt.xyz',
+  extraHosts: ['https://www.alt.xyz']
 }
+
+const ALT_COOKIE_NAMES = [SESSION_COOKIE, JWT_COOKIE]
 
 const AUCTION_CONTEXT = `
   query AltAuctionContext {
@@ -138,6 +155,7 @@ function clearSessionTokens(): void {
     .clearStorageData()
     .catch((error) => logSafe(error))
   void closeSignedInChrome(altChromeSite)
+  void clearChromeCookies(fanaticsChromeSite, altChromeSite, ALT_COOKIE_NAMES)
 }
 
 export function hasStoredAltSession(): boolean {
@@ -467,6 +485,59 @@ export async function openAltListing(url: string): Promise<void> {
   const sessionToken = readStoredAltSession()
   if (!sessionToken) throw new UserFacingError('Sign in again to Alt.')
   await openSignedInChrome(url, [chromeCookie(SESSION_COOKIE, sessionToken), chromeCookie(JWT_COOKIE, jwt)], altChromeSite)
+}
+
+const CERT_QUERY = `
+  query Cert($certNumber: String!) {
+    cert(certNumber: $certNumber) {
+      asset { id }
+    }
+  }
+`
+
+async function resolveAltCertUrl(certNumber: string): Promise<string> {
+  try {
+    const response = await fetch(`${API_URL}/Cert`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': BROWSER_UA,
+        Origin: 'https://alt.xyz',
+        Referer: 'https://alt.xyz/'
+      },
+      body: JSON.stringify({ operationName: 'Cert', query: CERT_QUERY, variables: { certNumber } }),
+      signal: AbortSignal.timeout(12_000)
+    })
+    if (response.ok) {
+      const assetId = parseAltCertAssetId(await response.json().catch(() => null))
+      if (assetId) return altCertResearchUrl(assetId)
+    }
+  } catch (error) {
+    logSafe(error)
+  }
+  return altCertSearchUrl(certNumber)
+}
+
+export async function openAltCertPage(certNumber: string): Promise<void> {
+  const cert = normalizeGradeCert(certNumber)
+  if (!cert) throw new UserFacingError('That Alt cert page could not be opened.')
+  const url = await resolveAltCertUrl(cert)
+  if (!isAltCertUrl(url)) throw new UserFacingError('That Alt cert page could not be opened.')
+
+  if (hasStoredAltSession()) {
+    const jwt = await sessionJwt(quiet)
+    const sessionToken = readStoredAltSession()
+    if (!sessionToken) throw new UserFacingError('Sign in again to Alt.')
+    await openSignedInChrome(
+      url,
+      [chromeCookie(SESSION_COOKIE, sessionToken), chromeCookie(JWT_COOKIE, jwt)],
+      fanaticsChromeSite,
+      { cookieSite: altChromeSite }
+    )
+    return
+  }
+
+  await openSignedInChrome(url, [], fanaticsChromeSite, { cookieSite: altChromeSite, clearCookies: ALT_COOKIE_NAMES })
 }
 
 function delay(ms: number): Promise<void> {

@@ -1,3 +1,4 @@
+import { cardLadderGrader, normalizeGradeCert } from './certPages'
 import { formatUsd } from './present'
 
 export const BUYERS_PREMIUM_RATE = 1.2
@@ -25,6 +26,8 @@ export type ParsedBid = {
   watching: boolean
   hasBid: boolean
   listingType: string
+  certNumber: string | null
+  grader: string | null
 }
 
 export type BidNote = {
@@ -45,6 +48,8 @@ export type FanaticsItem = {
   closed: boolean
   watching: boolean
   hasBid: boolean
+  certNumber: string | null
+  grader: string | null
 }
 
 export type FanaticsSection = {
@@ -234,6 +239,11 @@ function parseNode(node: unknown, allowWatching: boolean): ParsedBid | null {
     ? (auction.collectListingTimer as Record<string, unknown>)
     : null
   const hasBid = resolved === 'winning' || resolved === 'outbid'
+  const vault = typeof record.vaultItem === 'object' && record.vaultItem !== null ? (record.vaultItem as Record<string, unknown>) : null
+  const gradingService =
+    vault && typeof vault.gradingService === 'object' && vault.gradingService !== null
+      ? (vault.gradingService as Record<string, unknown>)
+      : null
 
   return {
     id,
@@ -251,7 +261,9 @@ function parseNode(node: unknown, allowWatching: boolean): ParsedBid | null {
     closed,
     watching,
     hasBid,
-    listingType: listingTypeOf(record.listingType)
+    listingType: listingTypeOf(record.listingType),
+    certNumber: normalizeGradeCert(vault ? text(vault.gradeCert) : ''),
+    grader: cardLadderGrader(gradingService ? text(gradingService.name) : '')
   }
 }
 
@@ -507,7 +519,9 @@ export function buildFanaticsBoard(
       extension: bid.closed ? null : extensionTag(bid.auctionStatus, bid.windowOrdinal, bid.lastWindowWhenBidWasReceived),
       closed: bid.closed,
       watching: bid.watching,
-      hasBid: bid.hasBid
+      hasBid: bid.hasBid,
+      certNumber: bid.certNumber,
+      grader: bid.grader
     }
     byId.set(item.id, item)
     if (item.placement === 'pinned') groups.pinned.push(item)

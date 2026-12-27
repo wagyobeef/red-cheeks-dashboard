@@ -720,8 +720,25 @@ button.secondary:disabled {
 }
 
 .bid-section.ebay-watchlist {
-  grid-template-columns: minmax(220px, 1.4fr) 88px 110px 100px max-content;
-  min-width: 820px;
+  grid-template-columns: minmax(220px, 1.4fr) fit-content(88px) 90px 110px 100px max-content;
+  min-width: 912px;
+}
+
+.bid-section.ebay-watchlist .bid-row > :nth-child(3) {
+  margin-left: 20px;
+}
+
+.bid-section.ebay-watchlist .bid-row > :nth-child(4) {
+  margin-left: 16px;
+}
+
+.bid-section.ebay-watchlist .bid-row > :nth-child(5) {
+  margin-left: 16px;
+}
+
+.bid-section.ebay-watchlist .bid-cert {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .bid-section.ebay-watchlist .bid-seller {

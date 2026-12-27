@@ -31,6 +31,7 @@ export type EbayWatchItem = {
   remainingLabel: string | null
   endsAt: number | null
   listingType: string | null
+  certNumber: string | null
 }
 
 export type EbayAuctionsSnapshot =
@@ -875,7 +876,8 @@ export function parseGetMyeBayBuyingWatchList(xml: string, now = Date.now()): Eb
       remainingSeconds,
       remainingLabel,
       endsAt,
-      listingType
+      listingType,
+      certNumber: null
     })
   }
 

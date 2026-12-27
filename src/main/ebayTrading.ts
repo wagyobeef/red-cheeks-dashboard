@@ -3,14 +3,27 @@ import {
   parseGetMyeBayBuyingWatchList,
   type EbayWatchItem
 } from '../shared/ebayAuctions'
+import {
+  applyCachedCerts,
+  buildGetItemCertRequest,
+  chunkItemIds,
+  isEbayCallLimitError,
+  parseGetItemCert,
+  uncachedCertIds,
+  type EbayCertCache
+} from '../shared/ebayCert'
+import type { LoadStep } from '../shared/fanatics'
 import { getEbayAccessToken, ebaySignedIn } from './ebayAuth'
+import { readEbayCertCache, saveEbayCertCache } from './ebayCertStore'
 import { UserFacingError, logSafe } from './errors'
 
 const TRADING_URL = 'https://api.ebay.com/ws/api.dll'
 const COMPAT_LEVEL = '1193'
+/** ConditionDescriptors were added in Trading compatibility 1319. */
+const GET_ITEM_COMPAT_LEVEL = '1451'
 const SITE_ID = '0'
 
-async function postTrading(callName: string, body: string): Promise<string> {
+async function postTrading(callName: string, body: string, compatLevel = COMPAT_LEVEL): Promise<string> {
   const token = await getEbayAccessToken()
   const response = await fetch(TRADING_URL, {
     method: 'POST',
@@ -18,7 +31,7 @@ async function postTrading(callName: string, body: string): Promise<string> {
       'Content-Type': 'text/xml',
       'X-EBAY-API-CALL-NAME': callName,
       'X-EBAY-API-SITEID': SITE_ID,
-      'X-EBAY-API-COMPATIBILITY-LEVEL': COMPAT_LEVEL,
+      'X-EBAY-API-COMPATIBILITY-LEVEL': compatLevel,
       'X-EBAY-API-IAF-TOKEN': token
     },
     body,
@@ -63,7 +76,56 @@ export async function fetchEbayWatchList(): Promise<EbayWatchItem[]> {
   })
 }
 
-export async function loadEbayWatchListSafe(): Promise<{
+async function fetchWatchCert(itemId: string): Promise<string | null> {
+  const xml = await postTrading('GetItem', buildGetItemCertRequest(itemId), GET_ITEM_COMPAT_LEVEL)
+  return parseGetItemCert(xml)
+}
+
+async function attachWatchCerts(
+  items: EbayWatchItem[],
+  report: (step: LoadStep) => void = () => {}
+): Promise<EbayWatchItem[]> {
+  if (items.length === 0) return items
+  const cache = readEbayCertCache()
+  const missing = uncachedCertIds(
+    items.map((item) => item.id),
+    cache
+  )
+  if (missing.length === 0) return applyCachedCerts(items, cache)
+
+  report({ id: 'certs', label: 'Looking up watchlist certs' })
+  await getEbayAccessToken()
+  const found: EbayCertCache = {}
+  let stop = false
+
+  for (const batch of chunkItemIds(missing)) {
+    if (stop) break
+    const results = await Promise.all(
+      batch.map(async (id) => {
+        try {
+          return { id, certNumber: await fetchWatchCert(id), ok: true as const }
+        } catch (error) {
+          logSafe(error)
+          return { id, error, ok: false as const }
+        }
+      })
+    )
+    for (const result of results) {
+      if (!result.ok) {
+        if (isEbayCallLimitError(result.error)) stop = true
+        continue
+      }
+      found[result.id] = result.certNumber
+    }
+  }
+
+  if (Object.keys(found).length > 0) saveEbayCertCache(found)
+  return applyCachedCerts(items, { ...cache, ...found })
+}
+
+export async function loadEbayWatchListSafe(
+  report: (step: LoadStep) => void = () => {}
+): Promise<{
   items: EbayWatchItem[]
   ebaySignedIn: boolean
   message: string | null
@@ -76,7 +138,7 @@ export async function loadEbayWatchListSafe(): Promise<{
     }
   }
   try {
-    const items = await fetchEbayWatchList()
+    const items = await attachWatchCerts(await fetchEbayWatchList(), report)
     return { items, ebaySignedIn: true, message: null }
   } catch (error) {
     logSafe(error)

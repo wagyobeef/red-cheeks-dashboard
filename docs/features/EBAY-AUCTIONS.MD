@@ -39,8 +39,11 @@ Using the eBay API, we will display the items currently active on the user's eBa
 
 1. Item name (clicking it should bring the user to the eBay listing)
 2. Seller
-3. Remaining Time (time until auction closes)
-4. Current bid (current price of the auction)
+3. Cert (cached after first lookup)
+4. Remaining Time (time until auction closes)
+5. Current bid (current price of the auction)
+
+Look up each cert the first time an item appears and reuse the cached cert on later refreshes. Fetch uncached certs in batches.
 
 Items should be sorted, from ending soonest to latest.
 

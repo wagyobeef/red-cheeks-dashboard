@@ -191,7 +191,7 @@ async function loadWatchlist(report: Report, refresh: boolean): Promise<{
 }> {
   if (!refresh && watchCache) return watchCache
   report({ id: 'watchlist', label: 'Loading your eBay watchlist' })
-  watchCache = await loadEbayWatchListSafe()
+  watchCache = await loadEbayWatchListSafe(report)
   return watchCache
 }
 

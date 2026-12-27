@@ -389,7 +389,7 @@ function watchlistCard(
   const list = el('div', 'bid-list')
   const block = el('section', 'bid-section ebay-watchlist')
   const head = el('div', 'bid-row bid-head')
-  for (const label of ['Item', 'Seller', 'Remaining', 'Current', '']) {
+  for (const label of ['Item', 'Seller', 'Cert', 'Remaining', 'Current', '']) {
     head.append(el('span', undefined, label))
   }
   block.append(head)
@@ -416,6 +416,9 @@ function watchRow(item: EbayWatchItem): HTMLElement {
   const seller = el('div', 'bid-money')
   seller.append(el('span', 'bid-figure bid-seller', item.seller ?? '—'))
 
+  const cert = el('div', 'bid-money')
+  cert.append(el('span', 'bid-figure bid-cert', item.certNumber ?? '—'))
+
   const remaining = el('div', 'bid-money')
   remaining.append(
     el('span', 'bid-figure bid-remaining', formatRemainingTime(item.remainingSeconds, item.remainingLabel))
@@ -441,7 +444,7 @@ function watchRow(item: EbayWatchItem): HTMLElement {
   })
 
   actions.append(input, schedule)
-  row.append(itemCell, seller, remaining, current, actions)
+  row.append(itemCell, seller, cert, remaining, current, actions)
   return row
 }
 

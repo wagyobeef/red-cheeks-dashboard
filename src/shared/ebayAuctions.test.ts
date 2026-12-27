@@ -233,7 +233,8 @@ Log Out
         remainingSeconds: 10,
         remainingLabel: '10 s',
         endsAt: null,
-        listingType: 'Chinese'
+        listingType: 'Chinese',
+        certNumber: null
       },
       {
         id: '555555555555',
@@ -244,13 +245,15 @@ Log Out
         remainingSeconds: 20,
         remainingLabel: '20 s',
         endsAt: null,
-        listingType: 'Chinese'
+        listingType: 'Chinese',
+        certNumber: '12345678'
       }
     ])
     assert.equal(board.status, 'ready')
     if (board.status !== 'ready') return
     assert.equal(board.watchlist.length, 1)
     assert.equal(board.watchlist[0]?.id, '555555555555')
+    assert.equal(board.watchlist[0]?.certNumber, '12345678')
   })
 
   it('parses Trading GetMyeBayBuying watchlist XML', () => {

@@ -6,6 +6,13 @@ Give me an at-a-glance view of the current state of the Red Cheeks business, as 
 
 The Google Sheet is the source of truth for business data
 
+## Integrations
+
+- Google Sheets API
+- PSA Vault
+- Fanatics
+- Alt
+
 ## Data Source
 
 The dashboard will connect to the Google Sheet through the appropriate Google API

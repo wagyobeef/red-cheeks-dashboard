@@ -11,19 +11,21 @@ import { bindSelling, loadSelling, sellingPanel } from './sellingView'
 import { bindPsaSelling, loadPsaSelling, psaSellingPanel } from './psaSellingView'
 import { bindEbayAuctions, ebayAuctionsPanel, loadEbayAuctions } from './ebayAuctionsView'
 import { bindTools, toolsPanel } from './toolsView'
+import {
+  bindConnections,
+  connectionsButton,
+  connectionsModal,
+  disconnectedPanel,
+  integrationRow,
+  refreshConnections
+} from './connectionsView'
 import './styles.css'
 
 type Tab = 'home' | 'fanatics' | 'alt' | 'selling' | 'alt-selling' | 'ebay-auctions' | 'psa-selling' | 'tools'
 
 type MonthlyMetric = 'profit' | 'purchase' | 'sale'
 
-type Busy = 'save' | 'sign-in' | 'refresh' | null
-
-type FormValues = {
-  clientId: string
-  clientSecret: string
-  spreadsheet: string
-}
+type Busy = 'refresh' | null
 
 const appRoot = document.querySelector('#app')
 if (!appRoot) throw new Error('Missing app root')
@@ -54,8 +56,6 @@ const MONTHLY_METRICS: { id: MonthlyMetric; label: string }[] = [
   { id: 'purchase', label: 'Purchase Volume' },
   { id: 'sale', label: 'Sale Volume' }
 ]
-let form: FormValues = { clientId: '', clientSecret: '', spreadsheet: '' }
-
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -67,13 +67,6 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node
 }
 
-function button(label: string, className: string | undefined, onClick: () => void): HTMLButtonElement {
-  const node = el('button', className, label)
-  node.type = 'button'
-  node.disabled = busy !== null
-  node.addEventListener('click', onClick)
-  return node
-}
 
 function refreshButton(onClick: () => void): HTMLButtonElement {
   const node = el('button', 'icon-button')
@@ -98,32 +91,6 @@ function refreshIcon(): SVGSVGElement {
   return svg
 }
 
-function field(id: string, label: string, value: string, options: { type?: string; placeholder?: string }): HTMLLabelElement {
-  const wrap = el('label')
-  wrap.htmlFor = id
-  wrap.append(label)
-  const input = el('input')
-  input.id = id
-  input.name = id
-  input.type = options.type ?? 'text'
-  input.value = value
-  input.autocomplete = 'off'
-  if (options.placeholder) input.placeholder = options.placeholder
-  wrap.append(input)
-  return wrap
-}
-
-function readForm(): FormValues {
-  const clientId = appRoot?.querySelector<HTMLInputElement>('#client-id')
-  const clientSecret = appRoot?.querySelector<HTMLInputElement>('#client-secret')
-  const spreadsheet = appRoot?.querySelector<HTMLInputElement>('#spreadsheet')
-  return {
-    clientId: clientId?.value ?? form.clientId,
-    clientSecret: clientSecret?.value ?? form.clientSecret,
-    spreadsheet: spreadsheet?.value ?? form.spreadsheet
-  }
-}
-
 function render(): void {
   if (!appRoot) return
   appRoot.replaceChildren()
@@ -142,27 +109,7 @@ function render(): void {
     navButton('PSA Selling', 'psa-selling'),
     navButton('Tools', 'tools')
   )
-  sidebar.append(nav)
-
-  if (connection.signedIn) {
-    const actions = el('div', 'sidebar-actions')
-    actions.append(
-      button('Edit connection', undefined, () => {
-        form = {
-          clientId: connection.clientId,
-          clientSecret: '',
-          spreadsheet: connection.spreadsheetId
-        }
-        banner = null
-        mode = 'setup'
-        render()
-      }),
-      button('Sign out', undefined, () => {
-        void signOut()
-      })
-    )
-    sidebar.append(actions)
-  }
+  sidebar.append(nav, connectionsButton())
 
   const content = el('main', 'content')
   const panel =
@@ -180,13 +127,27 @@ function render(): void {
                 ? psaSellingPanel()
                 : tab === 'tools'
                   ? toolsPanel()
-                  : mode === 'setup'
-                    ? setupCard()
-                    : overviewStack()
+                  : homePanel()
   content.append(panel)
   shell.append(sidebar, content)
   appRoot.append(shell)
+  const modal = connectionsModal()
+  if (modal) appRoot.append(modal)
   document.documentElement.dataset.ready = 'true'
+}
+
+function homePanel(): HTMLElement {
+  if (!connection.signedIn || !connection.spreadsheetId) {
+    return disconnectedPanel('Home', banner?.tone === 'error' ? banner.text : null, [
+      'google',
+      'psa',
+      'fanatics',
+      'alt'
+    ])
+  }
+  const stack = overviewStack()
+  stack.append(integrationRow(['google', 'psa', 'fanatics', 'alt']))
+  return stack
 }
 
 function navButton(label: string, id: Tab): HTMLButtonElement {
@@ -197,72 +158,22 @@ function navButton(label: string, id: Tab): HTMLButtonElement {
     if (tab === id) return
     tab = id
     banner = null
-    if (id === 'fanatics') void loadFanatics(false)
-    else if (id === 'alt') void loadAlt(false)
-    else if (id === 'selling') void loadSelling(false)
-    else if (id === 'alt-selling') void loadAltSelling(false)
-    else if (id === 'ebay-auctions') void loadEbayAuctions(false)
-    else if (id === 'psa-selling') void loadPsaSelling(false)
-    else {
-      render()
-      if (id === 'home' && mode === 'overview') void loadInventory()
-    }
+    void refreshConnections().then(() => {
+      if (id === 'fanatics') void loadFanatics(false)
+      else if (id === 'alt') void loadAlt(false)
+      else if (id === 'selling') void loadSelling(false)
+      else if (id === 'alt-selling') void loadAltSelling(false)
+      else if (id === 'ebay-auctions') void loadEbayAuctions(false)
+      else if (id === 'psa-selling') void loadPsaSelling(false)
+      else {
+        render()
+        if (id === 'home' && mode === 'overview') void loadInventory()
+      }
+    })
   })
   return node
 }
 
-function setupCard(): HTMLElement {
-  const card = el('section', 'card')
-  card.append(el('h2', undefined, 'Connect your spreadsheet'))
-  card.append(
-    el(
-      'p',
-      'lede',
-      'Sign in with Google to read the Overall tab. Red Cheeks only requests read-only access and never changes the sheet.'
-    )
-  )
-
-  const formNode = el('form', 'form')
-  formNode.append(
-    field('client-id', 'Google OAuth client ID', form.clientId, {}),
-    field('client-secret', 'Google OAuth client secret', form.clientSecret, {
-      type: 'password',
-      placeholder: connection.hasClientSecret ? 'Saved on this Mac' : undefined
-    }),
-    field('spreadsheet', 'Spreadsheet URL or ID', form.spreadsheet, {})
-  )
-
-  const actions = el('div', 'actions')
-  actions.append(
-    button('Save', undefined, () => {
-      void saveConnection(readForm(), false)
-    })
-  )
-  const signIn = el('button', 'primary', 'Sign in with Google')
-  signIn.type = 'submit'
-  signIn.disabled = busy !== null
-  actions.append(signIn)
-  if (connection.signedIn) {
-    actions.append(
-      button('Back', undefined, () => {
-        banner = null
-        mode = 'overview'
-        render()
-        void loadOverview(true)
-      })
-    )
-  }
-  formNode.append(actions)
-  formNode.addEventListener('submit', (event) => {
-    event.preventDefault()
-    void saveConnection(readForm(), true)
-  })
-  card.append(formNode)
-
-  if (busy === 'sign-in') card.append(el('p', 'note', 'Waiting for Google sign-in…'))
-  if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
-  return card
-}
 
 function yearSwitcher(): HTMLElement {
   const group = el('div', 'segmented year-selector')
@@ -600,68 +511,21 @@ function yearlyCard(): HTMLElement {
   return card
 }
 
-async function saveConnection(values: FormValues, thenSignIn: boolean): Promise<void> {
-  form = values
-  if (!window.redCheeks) {
-    banner = { text: 'Open the Red Cheeks app to connect Google.', tone: 'error' }
-    render()
-    return
-  }
 
-  busy = thenSignIn ? 'sign-in' : 'save'
-  banner = null
-  render()
-  const saved = await window.redCheeks.saveConnection(values)
-  if (!saved.ok) {
-    busy = null
-    banner = { text: saved.message, tone: 'error' }
-    render()
-    return
-  }
-
-  connection = await window.redCheeks.getConnection()
-  form = { clientId: connection.clientId, clientSecret: '', spreadsheet: connection.spreadsheetId }
-  if (!thenSignIn) {
-    busy = null
-    banner = { text: 'Saved.', tone: 'info' }
-    render()
-    return
-  }
-
-  const signedIn = await window.redCheeks.signIn()
-  busy = null
-  if (!signedIn.ok) {
-    banner = { text: signedIn.message, tone: 'error' }
-    connection = await window.redCheeks.getConnection()
-    render()
-    return
-  }
-
-  connection = await window.redCheeks.getConnection()
-  mode = 'overview'
-  overview = null
-  banner = null
-  render()
-  await loadOverview(true)
-}
-
-async function signOut(): Promise<void> {
+async function reloadHomeConnection(): Promise<void> {
   if (!window.redCheeks) return
-  busy = 'save'
-  render()
-  await window.redCheeks.signOut()
   connection = await window.redCheeks.getConnection()
-  form = { clientId: connection.clientId, clientSecret: '', spreadsheet: connection.spreadsheetId }
+  if (connection.signedIn && connection.spreadsheetId) {
+    mode = 'overview'
+    await loadOverview(true)
+    return
+  }
   overview = null
   monthly = null
   inventory = null
   sheetYears = []
   selectedYear = null
   monthlyYear = null
-  selectedMetric = 'profit'
-  selectedPlatform = 'All'
-  banner = null
-  busy = null
   mode = 'setup'
   render()
 }
@@ -730,7 +594,7 @@ async function boot(): Promise<void> {
     return
   }
   connection = await window.redCheeks.getConnection()
-  form = { clientId: connection.clientId, clientSecret: '', spreadsheet: connection.spreadsheetId }
+  await refreshConnections()
   if (connection.signedIn && connection.spreadsheetId) {
     mode = 'overview'
     render()
@@ -741,6 +605,18 @@ async function boot(): Promise<void> {
   render()
 }
 
+async function reloadCurrentTab(): Promise<void> {
+  await refreshConnections()
+  if (tab === 'fanatics') await loadFanatics(true)
+  else if (tab === 'alt') await loadAlt(true)
+  else if (tab === 'selling') await loadSelling(true)
+  else if (tab === 'alt-selling') await loadAltSelling(true)
+  else if (tab === 'ebay-auctions') await loadEbayAuctions(true)
+  else if (tab === 'psa-selling') await loadPsaSelling(true)
+  else if (tab === 'home') await reloadHomeConnection()
+  else render()
+}
+
 bindFanatics(render)
 bindAlt(render)
 bindSelling(render)
@@ -748,4 +624,7 @@ bindAltSelling(render)
 bindEbayAuctions(render)
 bindPsaSelling(render)
 bindTools(render)
+bindConnections(render, () => {
+  void reloadCurrentTab()
+})
 void boot()

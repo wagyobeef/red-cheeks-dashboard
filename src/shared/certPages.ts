@@ -41,8 +41,22 @@ export function altCertSearchUrl(cert: string): string {
   return `https://alt.xyz/browse?query=${encodeURIComponent(cert)}`
 }
 
-export function altCertResearchUrl(assetId: string): string {
-  return `https://alt.xyz/itm/${encodeURIComponent(assetId)}/research`
+export function altGradeParam(gradingCompany: string | null | undefined, gradeNumber: string | null | undefined): string | null {
+  const company = gradingCompany?.trim().toUpperCase() ?? ''
+  const grade = gradeNumber?.trim() ?? ''
+  if (!company || !grade) return null
+  const normalized = /^\d+$/.test(grade) ? `${grade}.0` : grade
+  return `${company}-${normalized}`
+}
+
+export function altCertResearchUrl(
+  assetId: string,
+  grade: { gradingCompany?: string | null; gradeNumber?: string | null } | null = null
+): string {
+  const url = new URL(`https://alt.xyz/itm/${encodeURIComponent(assetId)}/research`)
+  const param = altGradeParam(grade?.gradingCompany, grade?.gradeNumber)
+  if (param) url.searchParams.set('grade', param)
+  return url.toString()
 }
 
 export function isAltCertUrl(value: string): boolean {
@@ -57,14 +71,30 @@ export function isAltCertUrl(value: string): boolean {
   }
 }
 
+export type AltCertLookup = {
+  assetId: string
+  gradingCompany: string | null
+  gradeNumber: string | null
+}
+
 export function parseAltCertAssetId(payload: unknown): string | null {
+  return parseAltCert(payload)?.assetId ?? null
+}
+
+export function parseAltCert(payload: unknown): AltCertLookup | null {
   if (typeof payload !== 'object' || payload === null) return null
   const data = (payload as { data?: unknown }).data
   if (typeof data !== 'object' || data === null) return null
   const cert = (data as { cert?: unknown }).cert
   if (typeof cert !== 'object' || cert === null) return null
-  const asset = (cert as { asset?: unknown }).asset
+  const record = cert as { asset?: unknown; gradingCompany?: unknown; gradeNumber?: unknown }
+  const asset = record.asset
   if (typeof asset !== 'object' || asset === null) return null
   const id = (asset as { id?: unknown }).id
-  return typeof id === 'string' && ALT_ASSET_RE.test(id) ? id : null
+  if (typeof id !== 'string' || !ALT_ASSET_RE.test(id)) return null
+  return {
+    assetId: id,
+    gradingCompany: typeof record.gradingCompany === 'string' ? record.gradingCompany : null,
+    gradeNumber: typeof record.gradeNumber === 'string' || typeof record.gradeNumber === 'number' ? String(record.gradeNumber) : null
+  }
 }

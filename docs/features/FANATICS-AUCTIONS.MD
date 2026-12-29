@@ -4,6 +4,12 @@
 
 As a Pokemon card vendor, the user makes a sizable amount of their profit, flipping cards online. One such platform where this occurs is Fanatics Collect, a platform that provides a buy-it-now marketplace for graded cards and also holds weekly auctions where graded cards can be purchased. Due to the time-sensitive nature of these weekly auctions, the user needs to have quick access to information regarding the status of their bids.
 
+## Integrations
+
+- Fanatics
+- Cardladder
+- Alt
+
 ## Auction Context
 
 Fanatics holds their weekly auctions every Sunday at 7PM PST. Up until this time, bidders can freely input their bids. At 7PM, extended bidding begins, which is a 30-minute window where bidders can submit last minute bids. If a bid has been submitted in this extended window, an extra 5-minute bidding window is appended. 5-minute windows are appended until the current window receives no bids. Extensions are on a lot-by-lot basis, so bidding on some cards ends before others.
@@ -13,14 +19,6 @@ Fanatics holds their weekly auctions every Sunday at 7PM PST. Up until this time
 The dashboard should provide a tool that helps the user keep track of their bids and display key data points, as a bidding cycle might include bids on hundreds of cards simultaneously. For now, we will achieve this through a read-only consumption of the Fanatics Collect site.
 
 ## Core Requirements
-
-### Login
-
-If there is no existing Fanatics Collect session, the tab should prompt the user to sign in. The app will save the session token, so it can continue observing the user's Fanatics account.
-
-The tab also has a Card Ladder login. The user can enter a Card Ladder email and password. The password is stored securely and privately.
-
-The tab also has an Alt login at the bottom. Clicking a Fanatics item name opens Alt with the same Alt session used by Alt Auctions and Alt Selling. If there is no Alt session, the user can sign in to Alt from this tab. Sign-in happens on Alt's own page.
 
 ### Data Overview
 
@@ -42,10 +40,11 @@ Fanatics Collect has an existing "Bids" tab on their site, where the majority of
 We want a condensed view of all the active bids for the current auction cycle. Each item row will include the following information:
 
 1. Item name
-2. Current bid INCLUDING buyer's premium
-3. User's max bid INCLUDING buyer's premium
-   Each row will be clickable. Clicking a row opens that listing in Google Chrome using the saved Fanatics session, so the lot can be bid on immediately. Clicking the item name opens that listing plus the Card Ladder and Alt pages for that lot's cert as tabs in the same Chrome window. The Alt tab uses the saved Alt session. Each row will also have an input, where the user can input the item's market price. If there is a market price inputted, we will show the profit potential, which is the market price minus the maximum of: the user's max bid and current bid, and also the percentage of the maximum of the max bid and the current bid over the market price. Each row shows a green Winning tag or an orange Outbid tag. Once extended bidding has started, each row also shows whether that lot was extended to the next window or still needs a bid to extend. The item name uses two lines.
-4. Watching status: represented by a filled or unfilled heart icon, which is determined by whether the lot is actually being watched on the Fanatics site. The status should be togglable and actually update the Fanatics site. This is the only non-read interaction with the Fanatics site currently.
+2. Cert
+3. Current bid INCLUDING buyer's premium
+4. User's max bid INCLUDING buyer's premium
+   Each row will be clickable. Clicking a row opens that listing in Google Chrome using the saved Fanatics session, so the lot can be bid on immediately. Clicking the item name opens the Card Ladder and Alt pages for that lot's cert plus that listing as tabs in the same Chrome window, in this order: Card Ladder, Alt, then Fanatics. Card Ladder is shown first, so the data can be checked before bidding. The Alt tab uses the saved Alt session and opens the cert's grading company and grade. Each row will also have an input, where the user can input the item's market price. If there is a market price inputted, we will show the profit potential, which is the market price minus the maximum of: the user's max bid and current bid, and also the percentage of the maximum of the max bid and the current bid over the market price. Each row shows a green Winning tag or an orange Outbid tag. Once extended bidding has started, each row also shows whether that lot was extended to the next window or still needs a bid to extend. The item name uses two lines.
+5. Watching status: represented by a filled or unfilled heart icon, which is determined by whether the lot is actually being watched on the Fanatics site. The status should be togglable and actually update the Fanatics site. This is the only non-read interaction with the Fanatics site currently.
 
 The bidding list will be composed of 4 sections:
 

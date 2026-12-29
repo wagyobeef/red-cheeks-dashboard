@@ -1,3 +1,5 @@
+import { cardLadderGrader } from './certPages'
+
 export type PsaPurchaseNote = {
   purchasePrice: number | null
   /** True when the user cleared a purchase price, so a PSA cost should not fill it again. */
@@ -66,6 +68,7 @@ export type PsaVaultedCard = {
   listed: boolean
   ebayItemId: string | null
   certNumber: string | null
+  grader: string | null
   likesUpdatedAt: number | null
   /** Listing start time reported by PSA, in milliseconds. */
   listedAt?: number | null
@@ -78,6 +81,7 @@ export type PsaInboundCard = {
   url: string
   purchasePrice: number | null
   certNumber: string | null
+  grader: string | null
 }
 
 /** Cards with Sold Status “Processing Payout”. */
@@ -90,6 +94,7 @@ export type PsaPendingSale = {
   payout: number | null
   margin: number | null
   certNumber: string | null
+  grader: string | null
 }
 
 export type PsaSellingSnapshot =
@@ -627,6 +632,7 @@ export function buildPsaSellingBoard(
       listed: card.listed,
       ebayItemId: card.listed ? card.ebayItemId ?? null : null,
       certNumber: card.certNumber?.trim() ? card.certNumber.trim() : null,
+      grader: psaCardLadderGrader(card),
       likesUpdatedAt: card.listed && card.likesUpdatedAt && card.likesUpdatedAt > 0 ? card.likesUpdatedAt : null,
       listedAt: card.listed && typeof card.listedAt === 'number' && Number.isFinite(card.listedAt) ? card.listedAt : null
     }
@@ -660,7 +666,8 @@ export function buildPsaSellingBoard(
       name: card.name,
       url: psaCardUrl(card.id),
       purchasePrice,
-      certNumber: card.certNumber?.trim() ? card.certNumber.trim() : null
+      certNumber: card.certNumber?.trim() ? card.certNumber.trim() : null,
+      grader: psaCardLadderGrader(card)
     }
   })
   inboundRows.sort((a, b) => {
@@ -689,7 +696,8 @@ export function buildPsaSellingBoard(
       listingPrice,
       payout,
       margin,
-      certNumber: item.certNumber?.trim() ? item.certNumber.trim() : null
+      certNumber: item.certNumber?.trim() ? item.certNumber.trim() : null,
+      grader: psaCardLadderGrader(item)
     }
   })
   pendingRows.sort((a, b) => {
@@ -772,6 +780,16 @@ export function sortPsaVaultedCards(items: readonly PsaVaultedCard[], sort: PsaV
     }
     return a.name.localeCompare(b.name)
   })
+}
+
+export function psaCardLadderGrader(item: {
+  gradingCompany?: string | null
+  certIssuer?: number | null
+}): string | null {
+  const company =
+    item.gradingCompany?.trim() ||
+    (item.certIssuer != null ? GRADING_COMPANIES[item.certIssuer] ?? '' : '')
+  return cardLadderGrader(company)
 }
 
 /** Prefix an item title with its grading company and grade, such as "PSA 10" or "BGS 8.5". */

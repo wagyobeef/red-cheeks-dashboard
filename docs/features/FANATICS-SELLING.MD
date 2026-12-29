@@ -4,9 +4,9 @@
 
 Fanatics Collect is an online marketplace for graded cards. We will add a tab to the app to keep track of the cards the user has in the Fanatics vault and their selling status.
 
-## Login
+## Integrations
 
-Similar to the Fanatics Auctions tab, the page will prompt the user to log in to Fanatics and save the session token if none exists. If a session token exists from the Fanatics Auctions tab, it can also be used in the Fanatics Selling tab and vice versa.
+- Fanatics
 
 ## Sections
 

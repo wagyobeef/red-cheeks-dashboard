@@ -2,9 +2,10 @@ import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import type { ListedCard, ListedCardSort, PaymentLabel, PendingSale, SellingSnapshot, ShipmentCard, UnlistedCard } from '../../shared/fanaticsSelling'
 import { sortListedCards } from '../../shared/fanaticsSelling'
 import { formatCount, formatUsd } from '../../shared/present'
+import { disconnectedPanel, integrationRow } from './connectionsView'
 
 type Banner = { text: string; tone: 'info' | 'error' }
-type Busy = 'load' | 'sign-in' | 'sign-out' | null
+type Busy = 'load' | null
 
 let requestRender = (): void => {}
 let titleTip: HTMLElement | null = null
@@ -100,7 +101,7 @@ function paymentLabel(payment: PaymentLabel): string {
 export function sellingPanel(): HTMLElement {
   hideTitleTip()
   const stack = el('div', 'stack')
-  if (busy === 'load' || busy === 'sign-out') {
+  if (busy === 'load') {
     stack.append(loadingCard())
     return stack
   }
@@ -109,11 +110,11 @@ export function sellingPanel(): HTMLElement {
     return stack
   }
   if (snapshot.status === 'signed-out' || snapshot.status === 'error') {
-    stack.append(signInCard(snapshot.status === 'error' ? snapshot.message : null))
-    return stack
+    return disconnectedPanel('Fanatics Selling', snapshot.status === 'error' ? snapshot.message : null, ['fanatics'])
   }
 
   stack.append(overviewCard())
+  stack.append(integrationRow(['fanatics']))
   if (snapshot.status === 'ready') {
     if (snapshot.listed.length > 0) stack.append(listedCard(snapshot.listed))
     if (snapshot.pending.length > 0) stack.append(pendingCard(snapshot))
@@ -133,8 +134,6 @@ function loadingCard(): HTMLElement {
 
 function shownSteps(): LoadStep[] {
   if (steps.length > 0) return steps
-  if (busy === 'sign-out') return [{ id: 'sign-out', label: 'Signing out of Fanatics' }]
-  if (busy === 'sign-in') return [{ id: 'open', label: 'Opening Fanatics Collect' }]
   if (busy === 'load') return [{ id: 'load', label: 'Loading your vault' }]
   return []
 }
@@ -162,28 +161,6 @@ function watchProgress(token: number, source: 'sign-in' | 'selling'): () => void
   })
 }
 
-function signInCard(error: string | null): HTMLElement {
-  const card = el('section', 'card')
-  card.append(el('h2', undefined, 'Fanatics Selling'))
-  card.append(
-    el(
-      'p',
-      'lede',
-      'Sign in to Fanatics Collect to see the cards in your vault. The same Fanatics session works for Auctions and Selling.'
-    )
-  )
-  const signIn = el('button', 'primary', 'Sign in to Fanatics Collect')
-  signIn.type = 'button'
-  signIn.disabled = busy !== null
-  signIn.addEventListener('click', () => {
-    void signInToFanatics()
-  })
-  card.append(signIn)
-  if (busy === 'sign-in') card.append(stepList())
-  if (error) card.append(el('p', 'note error', error))
-  if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
-  return card
-}
 
 function overviewCard(): HTMLElement {
   const card = el('section', 'card')
@@ -203,7 +180,6 @@ function overviewCard(): HTMLElement {
 
   if (!snapshot || snapshot.status === 'empty') {
     card.append(el('p', 'lede', snapshot?.status === 'empty' ? snapshot.message : 'No cards in your Fanatics vault.'))
-    card.append(signOutButton())
     return card
   }
   if (snapshot.status !== 'ready') return card
@@ -232,19 +208,9 @@ function overviewCard(): HTMLElement {
   if (snapshot.listed.length === 0 && snapshot.pending.length === 0 && snapshot.shipping.length === 0 && snapshot.unlisted.length === 0) {
     card.append(el('p', 'lede', 'Nothing is listed, awaiting payment, or being shipped.'))
   }
-  card.append(signOutButton())
   return card
 }
 
-function signOutButton(): HTMLButtonElement {
-  const button = el('button', 'fanatics-sign-out', 'Sign out of Fanatics')
-  button.type = 'button'
-  button.disabled = busy !== null
-  button.addEventListener('click', () => {
-    void signOut()
-  })
-  return button
-}
 
 function tableCard(title: string, summary: string, sectionClass: string, headers: string[], rows: HTMLElement[]): HTMLElement {
   const card = el('section', 'card wide')
@@ -382,41 +348,7 @@ async function openCard(url: string): Promise<void> {
   }
 }
 
-async function signInToFanatics(): Promise<void> {
-  if (!window.redCheeks) return
-  const token = ++progressToken
-  busy = 'sign-in'
-  banner = null
-  steps = [{ id: 'open', label: 'Opening Fanatics Collect' }]
-  const stop = watchProgress(token, 'sign-in')
-  requestRender()
-  const signedIn = await window.redCheeks.signInToFanatics()
-  stop()
-  if (token !== progressToken) return
-  if (!signedIn.ok) {
-    busy = null
-    steps = []
-    snapshot = { status: 'signed-out' }
-    banner = { text: signedIn.message, tone: 'error' }
-    requestRender()
-    return
-  }
-  await loadSelling(true)
-}
 
-async function signOut(): Promise<void> {
-  if (!window.redCheeks) return
-  progressToken += 1
-  busy = 'sign-out'
-  steps = [{ id: 'sign-out', label: 'Signing out of Fanatics' }]
-  requestRender()
-  const signedOut = await window.redCheeks.signOutOfFanatics()
-  busy = null
-  steps = []
-  snapshot = { status: 'signed-out' }
-  banner = signedOut.ok ? null : { text: signedOut.message, tone: 'error' }
-  requestRender()
-}
 
 export async function loadSelling(refresh: boolean): Promise<void> {
   if (!window.redCheeks) {

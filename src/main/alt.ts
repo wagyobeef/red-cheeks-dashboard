@@ -19,7 +19,7 @@ import {
   altCertSearchUrl,
   isAltCertUrl,
   normalizeGradeCert,
-  parseAltCertAssetId
+  parseAltCert
 } from '../shared/certPages'
 import { parseMarketPrice, tokenExpired, tokenExpiry, type LoadStep } from '../shared/fanatics'
 import {
@@ -490,6 +490,8 @@ export async function openAltListing(url: string): Promise<void> {
 const CERT_QUERY = `
   query Cert($certNumber: String!) {
     cert(certNumber: $certNumber) {
+      gradeNumber
+      gradingCompany
       asset { id }
     }
   }
@@ -509,8 +511,8 @@ async function resolveAltCertUrl(certNumber: string): Promise<string> {
       signal: AbortSignal.timeout(12_000)
     })
     if (response.ok) {
-      const assetId = parseAltCertAssetId(await response.json().catch(() => null))
-      if (assetId) return altCertResearchUrl(assetId)
+      const cert = parseAltCert(await response.json().catch(() => null))
+      if (cert) return altCertResearchUrl(cert.assetId, cert)
     }
   } catch (error) {
     logSafe(error)

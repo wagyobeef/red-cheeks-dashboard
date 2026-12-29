@@ -8,6 +8,7 @@ import { sellingBoard } from './fanaticsSelling'
 import {
   hasStoredPsaSession,
   openPsaListing,
+  parsePsaItemOpen,
   parsePsaUpdate,
   psaSellingBoard,
   setPsaSellingLikesListener,
@@ -61,10 +62,10 @@ import {
   updateFanaticsItem
 } from './fanatics'
 import { cardLadderConnection, clearCardLadderLogin, openCardLadderCertPage, saveCardLadderLogin } from './cardLadder'
-import { fanaticsChromeSite, focusSignedInChrome } from './fanaticsChrome'
+import { fanaticsChromeSite, focusChromeTab } from './fanaticsChrome'
 import { getAccessToken, readWorkbook, signIn } from './google'
 import { getInventoryOverview, parsePhysicalUpdate, updatePhysicalInventory } from './inventory'
-import { clearRefreshToken, getConnectionState, getSecrets, saveConnection } from './store'
+import { clearConnection, clearRefreshToken, getConnectionState, getSecrets, saveConnection } from './store'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 let sheetCache: {
@@ -166,6 +167,12 @@ function registerIpc(): void {
     return { ok: true as const }
   })
 
+  ipcMain.handle('connection:clear', () => {
+    clearConnection()
+    clearSheetCache()
+    return { ok: true as const }
+  })
+
   ipcMain.handle('fanatics:session', () => ({ signedIn: hasStoredFanaticsSession() }))
 
   ipcMain.handle('fanatics:board', async (event, input: unknown) => {
@@ -231,20 +238,26 @@ function registerIpc(): void {
   ipcMain.handle('fanatics:open-item', async (_event, input: unknown) => {
     try {
       const item = parseFanaticsItemOpen(input)
-      await openFanaticsListing(item.url)
       if (!item.certNumber) {
+        await openFanaticsListing(item.url)
         return { ok: false as const, message: 'This lot has no cert ID for Card Ladder and Alt.' }
       }
       const failures: string[] = []
+      const cardLadderTab = await openCardLadderCertPage(item.certNumber, item.grader).catch((error: unknown) => {
+        failures.push(userMessage(error, 'The Card Ladder cert page could not be opened.'))
+        return null
+      })
       await openAltCertPage(item.certNumber).catch((error: unknown) => {
         failures.push(userMessage(error, 'The Alt cert page could not be opened.'))
       })
-      await openCardLadderCertPage(item.certNumber, item.grader).catch((error: unknown) => {
-        failures.push(userMessage(error, 'The Card Ladder cert page could not be opened.'))
+      await openFanaticsListing(item.url).catch((error: unknown) => {
+        failures.push(userMessage(error, 'That Fanatics listing could not be opened.'))
       })
-      await focusSignedInChrome(fanaticsChromeSite, item.url).catch((error: unknown) => {
-        logSafe(error)
-      })
+      if (cardLadderTab) {
+        await focusChromeTab(fanaticsChromeSite, cardLadderTab).catch((error: unknown) => {
+          logSafe(error)
+        })
+      }
       if (failures.length > 0) return { ok: false as const, message: failures.join(' ') }
       return { ok: true as const }
     } catch (error) {
@@ -474,6 +487,32 @@ function registerIpc(): void {
     }
   })
 
+  ipcMain.handle('psa:open-item', async (_event, input: unknown) => {
+    try {
+      const item = parsePsaItemOpen(input)
+      const psaTab = await openPsaListing(item.url)
+      if (!item.certNumber) {
+        return { ok: false as const, message: 'This card has no cert ID for Card Ladder and Alt.' }
+      }
+      const failures: string[] = []
+      await openCardLadderCertPage(item.certNumber, item.grader).catch((error: unknown) => {
+        failures.push(userMessage(error, 'The Card Ladder cert page could not be opened.'))
+      })
+      await openAltCertPage(item.certNumber).catch((error: unknown) => {
+        failures.push(userMessage(error, 'The Alt cert page could not be opened.'))
+      })
+      if (psaTab) {
+        await focusChromeTab(fanaticsChromeSite, psaTab).catch((error: unknown) => {
+          logSafe(error)
+        })
+      }
+      if (failures.length > 0) return { ok: false as const, message: failures.join(' ') }
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'That PSA Vault card could not be opened.') }
+    }
+  })
+
   ipcMain.handle('psa:open-ebay', async (_event, url: unknown) => {
     try {
       const target = typeof url === 'string' ? url.trim() : ''
@@ -643,15 +682,23 @@ async function waitForText(win: BrowserWindow, expected: string): Promise<boolea
 }
 
 async function runSmoke(win: BrowserWindow): Promise<void> {
-  const ready = await waitForText(win, 'Connect your spreadsheet')
+  const ready = await waitForText(win, 'Connect Google Sheets API')
   const bridge = await win.webContents.executeJavaScript('typeof window.redCheeks?.getYearlyOverview')
   const checks = [ready, bridge === 'function']
+
+  await win.webContents.executeJavaScript(`
+    [...document.querySelectorAll('button')].find((button) => button.textContent === 'Edit Connections').click()
+  `)
+  checks.push(await waitForText(win, 'Google Sheets API'))
 
   await win.webContents.executeJavaScript(`
     document.querySelector('#client-id').value = ''
     document.querySelector('#client-secret').value = 'desktop-secret'
     document.querySelector('#spreadsheet').value = 'https://docs.google.com/spreadsheets/d/abc123_XYZ-long/edit'
-    document.querySelector('form button[type="button"]').click()
+    document.querySelector('#client-id').dispatchEvent(new Event('input'))
+    document.querySelector('#client-secret').dispatchEvent(new Event('input'))
+    document.querySelector('#spreadsheet').dispatchEvent(new Event('input'))
+    ;[...document.querySelectorAll('#connection-google button')].find((button) => button.textContent === 'Save').click()
   `)
   checks.push(await waitForText(win, 'Enter a Google OAuth client ID.'))
 
@@ -659,7 +706,10 @@ async function runSmoke(win: BrowserWindow): Promise<void> {
     document.querySelector('#client-id').value = 'desktop-client'
     document.querySelector('#client-secret').value = 'desktop-secret'
     document.querySelector('#spreadsheet').value = 'not a url'
-    document.querySelector('form button[type="button"]').click()
+    document.querySelector('#client-id').dispatchEvent(new Event('input'))
+    document.querySelector('#client-secret').dispatchEvent(new Event('input'))
+    document.querySelector('#spreadsheet').dispatchEvent(new Event('input'))
+    ;[...document.querySelectorAll('#connection-google button')].find((button) => button.textContent === 'Save').click()
   `)
   checks.push(await waitForText(win, 'Enter a Google Sheets URL or spreadsheet ID.'))
 
@@ -667,39 +717,61 @@ async function runSmoke(win: BrowserWindow): Promise<void> {
     document.querySelector('#client-id').value = 'desktop-client'
     document.querySelector('#client-secret').value = 'desktop-secret'
     document.querySelector('#spreadsheet').value = 'https://docs.google.com/spreadsheets/d/abc123_XYZ-long/edit'
-    document.querySelector('form button[type="button"]').click()
+    document.querySelector('#client-id').dispatchEvent(new Event('input'))
+    document.querySelector('#client-secret').dispatchEvent(new Event('input'))
+    document.querySelector('#spreadsheet').dispatchEvent(new Event('input'))
+    ;[...document.querySelectorAll('#connection-google button')].find((button) => button.textContent === 'Save').click()
   `)
   checks.push(await waitForText(win, 'Saved.'))
 
   await win.webContents.executeJavaScript(`
-    [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Fanatics Auctions').click()
+    [...document.querySelectorAll('button')].find((button) => button.textContent === 'Close').click()
+    ;[...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Fanatics Auctions').click()
   `)
-  checks.push(await waitForText(win, 'Sign in to Fanatics Collect'))
+  checks.push(await waitForText(win, 'Connect Fanatics'))
 
   await win.webContents.executeJavaScript(`
-    [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Alt Auctions').click()
+    [...document.querySelectorAll('button')].find((button) => button.textContent === 'Connect Cardladder').click()
   `)
-  checks.push(await waitForText(win, 'Sign in to Alt'))
+  checks.push(await waitForText(win, 'Cardladder is not connected'))
+  checks.push(
+    await win.webContents.executeJavaScript(`
+      (() => {
+        const modal = document.querySelector('.connections-modal')
+        const section = document.querySelector('#connection-cardladder')
+        if (!(modal instanceof HTMLElement) || !(section instanceof HTMLElement)) return false
+        const modalBox = modal.getBoundingClientRect()
+        const sectionBox = section.getBoundingClientRect()
+        return sectionBox.top >= modalBox.top - 4 && sectionBox.top < modalBox.top + 96
+      })()
+    `)
+  )
+
+  await win.webContents.executeJavaScript(`
+    [...document.querySelectorAll('button')].find((button) => button.textContent === 'Close').click()
+    ;[...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Alt Auctions').click()
+  `)
+  checks.push(await waitForText(win, 'Connect Alt'))
 
   await win.webContents.executeJavaScript(`
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Fanatics Selling').click()
   `)
-  checks.push(await waitForText(win, 'cards in your vault'))
+  checks.push(await waitForText(win, 'Connect Fanatics'))
 
   await win.webContents.executeJavaScript(`
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Alt Selling').click()
   `)
-  checks.push(await waitForText(win, 'Sign in to Alt'))
+  checks.push(await waitForText(win, 'Connect Alt'))
 
   await win.webContents.executeJavaScript(`
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'eBay Auctions').click()
   `)
-  checks.push(await waitForText(win, 'Enter your Gixen username and password'))
+  checks.push(await waitForText(win, 'Connect Gixen'))
 
   await win.webContents.executeJavaScript(`
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'PSA Selling').click()
   `)
-  checks.push(await waitForText(win, 'Sign in to PSA Vault'))
+  checks.push(await waitForText(win, 'Connect PSA Vault'))
 
   await win.webContents.executeJavaScript(`
     [...document.querySelectorAll('nav button')].find((button) => button.textContent === 'Tools').click()

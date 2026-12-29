@@ -69,8 +69,11 @@ export function readCompsApiKey(): string | null {
 
 export function saveCompsApiKey(apiKey: string): void {
   const value = apiKey.trim()
-  if (!value) throw new UserFacingError('Enter a Comps API key.')
   const data = readPersisted()
+  if (!value) {
+    if (data.apiKeyEncrypted) return
+    throw new UserFacingError('Enter a Comps API key.')
+  }
   data.apiKeyEncrypted = encrypt(value)
   delete data.quotaUsed
   writePersisted(data)

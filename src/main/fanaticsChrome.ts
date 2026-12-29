@@ -469,6 +469,7 @@ export type ChromePageApi = {
   open: (url: string, cookies?: ChromeCookie[]) => Promise<void>
   evaluate: (expression: string) => Promise<unknown>
   currentUrl: () => Promise<string>
+  tab: () => string | null
 }
 
 export type ChromeOpenOptions = {
@@ -533,7 +534,8 @@ export function withSignedInChrome<T>(
         }
         const target = await pageSocketFor(port, activeUrl)
         return target.url
-      }
+      },
+      tab: () => tabSocket
     }
     try {
       return await task(api)
@@ -554,12 +556,10 @@ export function openSignedInChrome(
   return enqueue(site, () => openNow(site, url, cookies, options.cookieSite ?? site, options.clearCookies ?? []))
 }
 
-export function focusSignedInChrome(site: SignedInSite, url: string): Promise<void> {
+export function focusChromeTab(site: SignedInSite, tab: string): Promise<void> {
   return enqueue(site, async () => {
     try {
-      const port = await ensureChrome(site)
-      const target = await pageSocketFor(port, url)
-      const socket = await connect(target.socket)
+      const socket = await connect(tab)
       try {
         await command(socket, 'Page.bringToFront')
         try {

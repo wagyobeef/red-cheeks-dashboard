@@ -4,9 +4,12 @@
 
 PSA Vault is a service that allows you to vault cards with the PSA company and sell through their storefront on eBay. We will add a tab to the app to keep track of the cards the user has in the PSA vault and their selling status.
 
-## Login
+## Integrations
 
-If there is no existing PSA Vault session, the tab should prompt the user to sign in. The app will save the session token, so it can continue observing the user's PSA Vault account. The session token is only retrieved once two-factor authentication on the PSA site is completed.
+- PSA Vault
+- Comps API
+- Cardladder
+- Alt
 
 ## Sections
 
@@ -23,8 +26,6 @@ In this section, we display important summary data:
 - Reported Cost: sum of purchase price of all cards in user's PSA vault (will be self-reported)
 - Number of Cards: number of cards in PSA vault
 - Total Pending Sales: sum of the proceeds of cards "Processing Payout" in the sold tab
-
-We have a place to save our API key for Comps API. The key should be stored **privately** and **securely**.
 
 ### Vaulted cards
 
@@ -47,7 +48,7 @@ Cards that are stored in the PSA vault. For each card, we want to display the fo
 
 Listed cards should be at the top of the Vaulted cards section.
 
-Clicking on a title in the Vaulted cards section should bring the user to the card's page on the PSA Vault site.
+Clicking on a title in the Vaulted cards, Inbound cards, or Pending sales section opens the PSA Vault page, the Card Ladder cert page, and the Alt cert page as tabs in the same Chrome window, in this order: PSA Vault, Card Ladder, then Alt. PSA Vault is shown first. The Alt tab uses the saved Alt session and opens the cert's grading company and grade.
 
 The subtitle of the card should show the number of vaulted cards, the number of Comps API requests we have made this monthly billing cycle, and the last time we have refreshed the card with Comps API data. We should only refresh the Comps API data if we have not updated it in the past six hours. We should also batch the Comps API requests as efficiently as possible to reduce the number of requests.
 

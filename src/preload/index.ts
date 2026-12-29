@@ -17,6 +17,7 @@ const api = {
     ipcRenderer.invoke('connection:save', input),
   signIn: (): Promise<ActionResult> => ipcRenderer.invoke('connection:sign-in'),
   signOut: (): Promise<ActionResult> => ipcRenderer.invoke('connection:sign-out'),
+  clearConnection: (): Promise<ActionResult> => ipcRenderer.invoke('connection:clear'),
   getYearlyOverview: (input: {
     year: number | 'all' | null
     monthlyYear: number | null
@@ -132,6 +133,11 @@ const api = {
   updatePsaItem: (input: { id: string; purchasePrice: number | null }): Promise<PsaSellingSnapshot> =>
     ipcRenderer.invoke('psa:update', input),
   openPsaListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open', url),
+  openPsaItemPages: (input: {
+    url: string
+    certNumber: string | null
+    grader: string | null
+  }): Promise<ActionResult> => ipcRenderer.invoke('psa:open-item', input),
   openPsaEbayListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('psa:open-ebay', url),
   getCompsConnection: (): Promise<{ hasApiKey: boolean }> => ipcRenderer.invoke('comps:connection'),
   saveCompsApiKey: (

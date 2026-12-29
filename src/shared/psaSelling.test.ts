@@ -328,8 +328,11 @@ describe('buildPsaSellingBoard', () => {
     assert.equal(board.status, 'ready')
     if (board.status !== 'ready') return
     assert.equal(board.vaulted[0]?.name, 'PSA 10 Charizard')
+    assert.equal(board.vaulted[0]?.grader, 'psa')
     assert.equal(board.inbound[0]?.name, 'CGC 8 Lugia')
+    assert.equal(board.inbound[0]?.grader, 'cgc')
     assert.equal(board.pending[0]?.name, 'BGS 8.5 Mudkip')
+    assert.equal(board.pending[0]?.grader, 'bgs')
   })
 })
 
@@ -395,6 +398,7 @@ describe('vaulted card sorting', () => {
       listed: true,
       ebayItemId: null,
       certNumber: null,
+      grader: null,
       likesUpdatedAt: null,
       listedAt: null,
       ...overrides

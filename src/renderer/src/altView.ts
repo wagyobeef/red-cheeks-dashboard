@@ -1,9 +1,10 @@
 import { formatAltProfit, type AltItem, type AltPlacement, type AltSnapshot } from '../../shared/alt'
 import { parseMarketPrice, pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatUsd } from '../../shared/present'
+import { disconnectedPanel, integrationRow } from './connectionsView'
 
 type Banner = { text: string; tone: 'info' | 'error' }
-type Busy = 'load' | 'sign-in' | 'sign-out' | 'sample' | null
+type Busy = 'load' | 'sample' | null
 
 let requestRender = (): void => {}
 let titleTip: HTMLElement | null = null
@@ -93,17 +94,17 @@ function statusLabel(status: AltItem['status']): string | null {
 export function altPanel(): HTMLElement {
   hideTitleTip()
   const stack = el('div', 'stack')
-  if (busy === 'load' || busy === 'sign-out' || !snapshot) {
+  if (busy === 'load' || !snapshot) {
     stack.append(loadingCard())
     return stack
   }
 
   if (snapshot.status === 'signed-out' || snapshot.status === 'error') {
-    stack.append(signInCard(snapshot.status === 'error' ? snapshot.message : null))
-    return stack
+    return disconnectedPanel('Alt Auctions', snapshot.status === 'error' ? snapshot.message : null, ['alt'])
   }
 
   stack.append(overviewCard())
+  stack.append(integrationRow(['alt']))
   if (snapshot.status === 'ready') stack.append(listCard())
   return stack
 }
@@ -117,8 +118,6 @@ function loadingCard(): HTMLElement {
 
 function shownSteps(): LoadStep[] {
   if (steps.length > 0) return steps
-  if (busy === 'sign-out') return [{ id: 'sign-out', label: 'Signing out of Alt' }]
-  if (busy === 'sign-in') return [{ id: 'open', label: 'Opening Alt' }]
   if (busy === 'load') return [{ id: 'load', label: 'Loading your Alt auction' }]
   return []
 }
@@ -145,28 +144,6 @@ function watchProgress(token: number): () => void {
   })
 }
 
-function signInCard(error: string | null): HTMLElement {
-  const card = el('section', 'card')
-  card.append(el('h2', undefined, 'Alt Auctions'))
-  card.append(
-    el(
-      'p',
-      'lede',
-      'Sign in to Alt to see your weekly auction bids. After your email, Alt texts a code to your phone. Red Cheeks keeps the session on this Mac once that code is accepted.'
-    )
-  )
-  const signIn = el('button', 'primary', 'Sign in to Alt')
-  signIn.type = 'button'
-  signIn.disabled = busy !== null
-  signIn.addEventListener('click', () => {
-    void signInToAlt()
-  })
-  card.append(signIn)
-  if (busy === 'sign-in') card.append(stepList())
-  if (error) card.append(el('p', 'note error', error))
-  if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
-  return card
-}
 
 function overviewCard(): HTMLElement {
   const card = el('section', 'card')
@@ -186,7 +163,6 @@ function overviewCard(): HTMLElement {
 
   if (!snapshot || snapshot.status === 'empty') {
     card.append(el('p', 'lede', snapshot?.status === 'empty' ? snapshot.message : 'No bids or watched lots in the current Alt auction.'))
-    card.append(signOutButton())
     return card
   }
   if (snapshot.status !== 'ready') return card
@@ -206,19 +182,9 @@ function overviewCard(): HTMLElement {
   }
   card.append(metrics)
   card.append(el('p', 'note', "Totals include the 20% buyer's premium."))
-  card.append(signOutButton())
   return card
 }
 
-function signOutButton(): HTMLButtonElement {
-  const button = el('button', 'fanatics-sign-out', 'Sign out of Alt')
-  button.type = 'button'
-  button.disabled = busy !== null
-  button.addEventListener('click', () => {
-    void signOut()
-  })
-  return button
-}
 
 function listCard(): HTMLElement {
   const card = el('section', 'card wide')
@@ -391,41 +357,7 @@ async function refreshWatching(): Promise<void> {
   requestRender()
 }
 
-async function signInToAlt(): Promise<void> {
-  if (!window.redCheeks) return
-  const token = ++progressToken
-  busy = 'sign-in'
-  banner = null
-  steps = [{ id: 'open', label: 'Opening Alt' }]
-  const stop = watchProgress(token)
-  requestRender()
-  const signedIn = await window.redCheeks.signInToAlt()
-  stop()
-  if (token !== progressToken) return
-  if (!signedIn.ok) {
-    busy = null
-    steps = []
-    snapshot = { status: 'signed-out' }
-    banner = { text: signedIn.message, tone: 'error' }
-    requestRender()
-    return
-  }
-  await loadAlt(true)
-}
 
-async function signOut(): Promise<void> {
-  if (!window.redCheeks) return
-  progressToken += 1
-  busy = 'sign-out'
-  steps = [{ id: 'sign-out', label: 'Signing out of Alt' }]
-  requestRender()
-  const signedOut = await window.redCheeks.signOutOfAlt()
-  busy = null
-  steps = []
-  snapshot = { status: 'signed-out' }
-  banner = signedOut.ok ? null : { text: signedOut.message, tone: 'error' }
-  requestRender()
-}
 
 export async function loadAlt(refresh: boolean): Promise<void> {
   if (!window.redCheeks) {

@@ -4,6 +4,10 @@
 
 As a Pokemon card vendor, the user makes a sizable amount of their profit, flipping cards online. One such platform where this occurs is Alt, a platform that provides a buy-it-now marketplace for graded cards, holds weekly auctions, and provides data on price history.
 
+## Integrations
+
+- Alt
+
 ## Auction Context
 
 Alt holds their weekly auctions every Thursday at 6pm PST. The site has a unique approach to extended bidding. Unlike other auction sites, where extensions are on a lot-by-lot basis, Alt has a short extended-bidding timer that resets every time ANY of the lots in the weekly lineup receive a bid. As a result, extended bidding can last a while, often near midnight.
@@ -13,10 +17,6 @@ Alt holds their weekly auctions every Thursday at 6pm PST. The site has a unique
 Because extended bidding for Alt auctions lasts for a while, the aim is less of maximizing time efficiency but more of best organizing lots and prioritizing them. We will achieve this mostly through a read-only consumption of the site. The ONLY exception for now is letting the app unwatch auctions, so I don't have to go into the Alt site itself to do so.
 
 ## Core Requirements
-
-### Login
-
-If there is no existing Alt session (alt.xyz), the tab should prompt the user to sign in. The app will save the session token, so it can continue observing the user's Alt account.
 
 ### Data Overview
 

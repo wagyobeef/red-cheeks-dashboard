@@ -134,7 +134,7 @@ export async function loadEbayWatchListSafe(
     return {
       items: [],
       ebaySignedIn: false,
-      message: 'Sign in to the eBay API under PSA Selling to load your watchlist.'
+      message: 'Connect the eBay API to load your watchlist.'
     }
   }
   try {

@@ -4,9 +4,9 @@
 
 Alt is an online marketplace for graded cards. We will add a tab to the app to keep track of the cards the user has in the Alt vault and their selling status.
 
-## Login
+## Integrations
 
-Similar to the Alt Auctions tab, the page will prompt the user to log into Alt and save the session token if none exists. If a session token exists from the Alt Auctions tab, it can also be used in the Alt Selling tab and vice versa.
+- Alt
 
 ## Sections
 

@@ -4,11 +4,12 @@
 
 When bidding on eBay auctions, sniping often leads to better prices for the buyer than if they leave a max bid. However, it is unfeasible for an eBay sniper to time every auction manually. As a result, we will create a wrapper around Gixen.com, a tool that allows for the scheduling of eBay bids.
 
+## Integrations
+
+- Gixen
+- eBay API
+
 ## Core Requirements
-
-### Login
-
-Since it seems like Gixen.com doesn't persist sessions well, the user will input the username and password that can be used to log in to their Gixen account. The password should be stored **securely** and **privately**.
 
 ### Data Overview
 

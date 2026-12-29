@@ -76,13 +76,13 @@ export function hasStoredGixenSession(): boolean {
 
 export function saveGixenCredentials(input: { username: string; password: string }): void {
   const username = input.username.trim()
-  const password = input.password
+  const data = readPersisted()
+  const password = input.password || decrypt(data.passwordEncrypted) || ''
   if (!username) throw new UserFacingError('Enter your Gixen username.')
   if (!password) throw new UserFacingError('Enter your Gixen password.')
 
-  const data = readPersisted()
   data.username = username
-  data.passwordEncrypted = encrypt(password)
+  if (input.password) data.passwordEncrypted = encrypt(input.password)
   writePersisted(data)
 }
 

@@ -106,3 +106,7 @@ export function clearRefreshToken(): void {
   delete data.refreshTokenEncrypted
   writePersisted(data)
 }
+
+export function clearConnection(): void {
+  writePersisted({})
+}

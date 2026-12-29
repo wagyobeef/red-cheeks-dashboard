@@ -2,14 +2,14 @@ import { pushLoadStep, type LoadStep } from '../../shared/fanatics'
 import { formatCount, formatLikesCheckedAt, formatUsd } from '../../shared/present'
 import type { PsaInboundCard, PsaPendingSale, PsaSellingSnapshot, PsaVaultedCard, PsaVaultedSort } from '../../shared/psaSelling'
 import { daysBetween, parsePurchasePrice, psaCardUrl, psaEbayUrl, sortPsaVaultedCards } from '../../shared/psaSelling'
+import { disconnectedPanel, integrationRow } from './connectionsView'
 
 type Banner = { text: string; tone: 'info' | 'error' }
-type Busy = 'load' | 'sign-in' | 'sign-out' | 'comps' | null
+type Busy = 'load' | null
 
 let requestRender = (): void => {}
 let titleTip: HTMLElement | null = null
 let snapshot: PsaSellingSnapshot | null = null
-let compsKeySaved = false
 let busy: Busy = null
 let banner: Banner | null = null
 let steps: LoadStep[] = []
@@ -140,7 +140,7 @@ function cardsLabel(count: number): string {
 export function psaSellingPanel(): HTMLElement {
   hideTitleTip()
   const stack = el('div', 'stack')
-  if (busy === 'load' || busy === 'sign-out') {
+  if (busy === 'load') {
     stack.append(loadingCard())
     return stack
   }
@@ -149,11 +149,16 @@ export function psaSellingPanel(): HTMLElement {
     return stack
   }
   if (snapshot.status === 'signed-out' || snapshot.status === 'error') {
-    stack.append(signInCard(snapshot.status === 'error' ? snapshot.message : null))
-    return stack
+    return disconnectedPanel('PSA Selling', snapshot.status === 'error' ? snapshot.message : null, [
+      'psa',
+      'comps',
+      'cardladder',
+      'alt'
+    ])
   }
 
   stack.append(overviewCard())
+  stack.append(integrationRow(['psa', 'comps', 'cardladder', 'alt']))
   if (snapshot.status === 'ready') {
     if (snapshot.vaulted.length > 0) stack.append(vaultedCard(snapshot.vaulted))
     if (snapshot.inbound.length > 0) stack.append(inboundCard(snapshot.inbound))
@@ -172,8 +177,6 @@ function loadingCard(): HTMLElement {
 
 function shownSteps(): LoadStep[] {
   if (steps.length > 0) return steps
-  if (busy === 'sign-out') return [{ id: 'sign-out', label: 'Signing out of PSA Vault' }]
-  if (busy === 'sign-in') return [{ id: 'open', label: 'Opening PSA Vault' }]
   if (busy === 'load') return [{ id: 'load', label: 'Loading your vault' }]
   return []
 }
@@ -201,28 +204,6 @@ function watchProgress(token: number, source: 'sign-in' | 'selling'): () => void
   })
 }
 
-function signInCard(error: string | null): HTMLElement {
-  const card = el('section', 'card')
-  card.append(el('h2', undefined, 'PSA Selling'))
-  card.append(
-    el(
-      'p',
-      'lede',
-      'Sign in to PSA Vault to see your vaulted cards. Finish two-factor authentication so the session can be saved on this Mac.'
-    )
-  )
-  const signIn = el('button', 'primary', 'Sign in to PSA Vault')
-  signIn.type = 'button'
-  signIn.disabled = busy !== null
-  signIn.addEventListener('click', () => {
-    void signInToPsa()
-  })
-  card.append(signIn)
-  if (busy === 'sign-in') card.append(stepList())
-  if (error) card.append(el('p', 'note error', error))
-  if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
-  return card
-}
 
 function overviewCard(): HTMLElement {
   const card = el('section', 'card')
@@ -242,8 +223,6 @@ function overviewCard(): HTMLElement {
 
   if (!snapshot || snapshot.status === 'empty') {
     card.append(el('p', 'lede', snapshot?.status === 'empty' ? snapshot.message : 'No cards in your PSA vault.'))
-    card.append(compsApiCard())
-    card.append(signOutButton())
     return card
   }
   if (snapshot.status !== 'ready') return card
@@ -262,105 +241,18 @@ function overviewCard(): HTMLElement {
   card.append(
     el('p', 'note', 'Reported cost sums self-entered purchase prices. Pending sales uses Processing Payout proceeds.')
   )
-  card.append(compsApiCard())
+  if (snapshot.compsError) card.append(el('p', 'note error', snapshot.compsError))
   if (snapshot.vaulted.length === 0) {
     card.append(el('p', 'lede', 'Nothing is vaulted right now.'))
   }
-  card.append(signOutButton())
   if (banner) card.append(el('p', banner.tone === 'error' ? 'note error' : 'note', banner.text))
   return card
 }
 
-function compsApiCard(): HTMLElement {
-  const block = el('div', 'comps-api')
 
-  const apiKey = el('input')
-  apiKey.id = 'comps-api-key'
-  apiKey.type = 'password'
-  apiKey.autocomplete = 'off'
-  apiKey.placeholder = compsKeySaved ? 'API key saved' : 'Comps API key'
-  apiKey.disabled = compsKeySaved
 
-  const label = el('label', 'comps-api-field')
-  label.htmlFor = apiKey.id
-  label.append(el('span', undefined, 'Comps API Key'), apiKey)
 
-  const row = el('div', 'comps-api-row')
-  row.append(label)
 
-  const button = el(
-    'button',
-    compsKeySaved ? 'secondary' : 'primary',
-    compsKeySaved ? 'Remove API Key' : 'Save API Key'
-  )
-  button.type = 'button'
-  button.disabled = busy !== null
-  button.addEventListener('click', () => {
-    if (compsKeySaved) void removeCompsKey()
-    else void saveCompsKey(apiKey.value)
-  })
-  row.append(button)
-  block.append(row)
-
-  if (!compsKeySaved) {
-    apiKey.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') void saveCompsKey(apiKey.value)
-    })
-  }
-
-  if (snapshot?.status === 'ready' && snapshot.compsError) {
-    block.append(el('p', 'note error', snapshot.compsError))
-  }
-  return block
-}
-
-async function refreshCompsConnection(): Promise<void> {
-  if (!window.redCheeks?.getCompsConnection) {
-    compsKeySaved = false
-    return
-  }
-  compsKeySaved = (await window.redCheeks.getCompsConnection()).hasApiKey
-}
-
-async function saveCompsKey(apiKey: string): Promise<void> {
-  if (!window.redCheeks) return
-  busy = 'comps'
-  banner = null
-  requestRender()
-  const result = await window.redCheeks.saveCompsApiKey({ apiKey })
-  await refreshCompsConnection()
-  if (result.ok && result.snapshot) snapshot = result.snapshot
-  busy = null
-  banner = result.ok
-    ? { text: 'Comps API key saved.', tone: 'info' }
-    : { text: result.message, tone: 'error' }
-  requestRender()
-}
-
-async function removeCompsKey(): Promise<void> {
-  if (!window.redCheeks) return
-  busy = 'comps'
-  banner = null
-  requestRender()
-  const result = await window.redCheeks.clearCompsApiKey()
-  await refreshCompsConnection()
-  if (result.ok && result.snapshot) snapshot = result.snapshot
-  busy = null
-  banner = result.ok
-    ? { text: 'Comps API key removed.', tone: 'info' }
-    : { text: result.message, tone: 'error' }
-  requestRender()
-}
-
-function signOutButton(): HTMLButtonElement {
-  const button = el('button', 'fanatics-sign-out', 'Sign out of PSA Vault')
-  button.type = 'button'
-  button.disabled = busy !== null
-  button.addEventListener('click', () => {
-    void signOut()
-  })
-  return button
-}
 
 function vaultedCard(items: PsaVaultedCard[]): HTMLElement {
   const card = el('section', 'card wide')
@@ -451,7 +343,7 @@ function inboundRow(item: PsaInboundCard): HTMLElement {
   title.addEventListener('mouseleave', hideTitleTip)
   name.append(title)
   name.addEventListener('click', () => {
-    void openListing(psaCardUrl(item.id))
+    void openItemPages(item)
   })
   itemCell.append(name)
 
@@ -506,7 +398,7 @@ function pendingSaleRow(item: PsaPendingSale): HTMLElement {
   title.addEventListener('mouseleave', hideTitleTip)
   name.append(title)
   name.addEventListener('click', () => {
-    void openListing(psaCardUrl(item.id))
+    void openItemPages(item)
   })
   itemCell.append(name)
 
@@ -547,7 +439,7 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   title.addEventListener('mouseleave', hideTitleTip)
   name.append(title)
   name.addEventListener('click', () => {
-    void openListing(psaCardUrl(item.id))
+    void openItemPages(item)
   })
   itemCell.append(name)
   if (item.listed && item.ebayItemId) {
@@ -630,9 +522,17 @@ function vaultedRow(item: PsaVaultedCard): HTMLElement {
   return row
 }
 
-async function openListing(url: string): Promise<void> {
+async function openItemPages(item: {
+  id: string
+  certNumber: string | null
+  grader: string | null
+}): Promise<void> {
   if (!window.redCheeks) return
-  const result = await window.redCheeks.openPsaListing(url)
+  const result = await window.redCheeks.openPsaItemPages({
+    url: psaCardUrl(item.id),
+    certNumber: item.certNumber,
+    grader: item.grader
+  })
   if (!result.ok) {
     banner = { text: result.message, tone: 'error' }
     requestRender()
@@ -657,41 +557,7 @@ async function savePurchase(id: string, raw: string): Promise<void> {
   requestRender()
 }
 
-async function signInToPsa(): Promise<void> {
-  if (!window.redCheeks) return
-  const token = ++progressToken
-  busy = 'sign-in'
-  banner = null
-  steps = [{ id: 'open', label: 'Opening PSA Vault' }]
-  requestRender()
-  const stop = watchProgress(token, 'sign-in')
-  const result = await window.redCheeks.signInToPsa()
-  stop()
-  if (token !== progressToken) return
-  busy = null
-  if (!result.ok) {
-    snapshot = { status: 'error', message: result.message }
-    steps = []
-    requestRender()
-    return
-  }
-  await loadPsaSelling(true)
-}
 
-async function signOut(): Promise<void> {
-  if (!window.redCheeks) return
-  const token = ++progressToken
-  busy = 'sign-out'
-  banner = null
-  steps = [{ id: 'sign-out', label: 'Signing out of PSA Vault' }]
-  requestRender()
-  const result = await window.redCheeks.signOutOfPsa()
-  if (token !== progressToken) return
-  busy = null
-  steps = []
-  snapshot = result.ok ? { status: 'signed-out' } : { status: 'error', message: result.message }
-  requestRender()
-}
 
 export async function loadPsaSelling(refresh: boolean): Promise<void> {
   if (!window.redCheeks) {
@@ -705,7 +571,7 @@ export async function loadPsaSelling(refresh: boolean): Promise<void> {
   steps = [{ id: 'load', label: 'Loading your vault' }]
   requestRender()
   const stop = watchProgress(token, 'selling')
-  const [result] = await Promise.all([window.redCheeks.getPsaSelling({ refresh }), refreshCompsConnection()])
+  const result = await window.redCheeks.getPsaSelling({ refresh })
   stop()
   if (token !== progressToken) return
   snapshot = result

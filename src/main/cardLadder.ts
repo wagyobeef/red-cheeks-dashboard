@@ -97,19 +97,19 @@ export async function clearCardLadderLogin(): Promise<void> {
   await closeSignedInChrome(cardLadderChromeSite)
 }
 
-export async function openCardLadderCertPage(certNumber: string, grader: string | null): Promise<void> {
+export async function openCardLadderCertPage(certNumber: string, grader: string | null): Promise<string | null> {
   const cert = normalizeGradeCert(certNumber)
   if (!cert) throw new UserFacingError('That Card Ladder cert page could not be opened.')
   const url = cardLadderCertUrl(cert, grader)
   if (!isCardLadderCertUrl(url)) throw new UserFacingError('That Card Ladder cert page could not be opened.')
 
-  await withSignedInChrome(
+  return withSignedInChrome(
     fanaticsChromeSite,
     async (page) => {
       await page.open(url)
       await waitForReady(page.evaluate)
       await delay(800)
-      if (!getCardLadderCredentials()) return
+      if (!getCardLadderCredentials()) return page.tab()
       try {
         if (await pageLooksSignedOut(page.evaluate)) {
           await signInCardLadder(page)
@@ -120,6 +120,7 @@ export async function openCardLadderCertPage(certNumber: string, grader: string 
         if (error instanceof UserFacingError) throw error
         throw new UserFacingError('Card Ladder could not be opened.')
       }
+      return page.tab()
     },
     { cookieSite: cardLadderChromeSite }
   )

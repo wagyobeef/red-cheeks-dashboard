@@ -9,7 +9,14 @@ import {
   type PsaSellingSnapshot,
   type PsaVaultItem
 } from '../shared/psaSelling'
-import { closeSignedInChrome, openSignedInChrome, type ChromeCookie, type SignedInSite } from './fanaticsChrome'
+import {
+  clearChromeCookies,
+  closeSignedInChrome,
+  fanaticsChromeSite,
+  withSignedInChrome,
+  type ChromeCookie,
+  type SignedInSite
+} from './fanaticsChrome'
 import { UserFacingError, logSafe } from './errors'
 import { recordInventoryFromPsa } from './inventoryRecord'
 import { fetchPsaCollection } from './psaTrpc'
@@ -38,11 +45,13 @@ const DS_COOKIE = 'DS'
 const BROWSER_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-const psaChromeSite: SignedInSite = {
+export const psaChromeSite: SignedInSite = {
   id: 'psa',
   host: 'https://app.collectors.com',
   domain: '.collectors.com'
 }
+
+const PSA_COOKIE_NAMES = [ACCESS_COOKIE, REFRESH_COOKIE, DS_COOKIE, 'DSR', 'idToken', 'collectors_id']
 
 type Report = (step: LoadStep) => void
 type CacheItem = PsaVaultItem & { ebayItemId: string | null; certNumber: string }
@@ -366,10 +375,31 @@ async function collectorsChromeCookies(): Promise<ChromeCookie[]> {
   return cookies
 }
 
-export async function openPsaListing(url: string): Promise<void> {
+export async function openPsaListing(url: string): Promise<string | null> {
   if (!isPsaCardUrl(url)) throw new UserFacingError('That PSA Vault card could not be opened.')
   const cookies = await collectorsChromeCookies()
-  await openSignedInChrome(url, cookies, psaChromeSite)
+  return withSignedInChrome(
+    fanaticsChromeSite,
+    async (page) => {
+      await page.open(url, cookies)
+      return page.tab()
+    },
+    { cookieSite: psaChromeSite }
+  )
+}
+
+export function parsePsaItemOpen(input: unknown): {
+  url: string
+  certNumber: string | null
+  grader: string | null
+} {
+  if (typeof input !== 'object' || input === null) throw new UserFacingError('That PSA Vault card could not be opened.')
+  const record = input as Record<string, unknown>
+  const url = typeof record.url === 'string' ? record.url : ''
+  if (!isPsaCardUrl(url)) throw new UserFacingError('That PSA Vault card could not be opened.')
+  const certNumber = typeof record.certNumber === 'string' ? record.certNumber : null
+  const grader = typeof record.grader === 'string' ? record.grader : null
+  return { url, certNumber, grader }
 }
 
 async function clearLoginStorage(): Promise<void> {
@@ -468,4 +498,5 @@ export async function signOutOfPsa(): Promise<void> {
   clearCache()
   await psaSession().clearStorageData().catch((error) => logSafe(error))
   await closeSignedInChrome(psaChromeSite)
+  await clearChromeCookies(fanaticsChromeSite, psaChromeSite, PSA_COOKIE_NAMES)
 }

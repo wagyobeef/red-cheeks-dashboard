@@ -7,6 +7,7 @@ import { UserFacingError } from './errors'
 
 export type AltBuyNowLotCache = {
   certNumber: string
+  grader: string | null
   assetId: string | null
   gradeKey: string | null
   lowestBuyNow: number | null
@@ -153,6 +154,7 @@ export function readAltBuyNowLots(): Record<string, AltBuyNowLotCache> {
     if (!certNumber || checked === null) continue
     lots[id] = {
       certNumber,
+      grader: typeof record.grader === 'string' && record.grader.trim() ? record.grader.trim() : null,
       assetId: typeof record.assetId === 'string' && record.assetId ? record.assetId : null,
       gradeKey: typeof record.gradeKey === 'string' && record.gradeKey ? record.gradeKey : null,
       lowestBuyNow: buyNowPrice(record.lowestBuyNow),

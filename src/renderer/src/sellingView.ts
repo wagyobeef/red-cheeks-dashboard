@@ -114,7 +114,7 @@ export function sellingPanel(): HTMLElement {
   }
 
   stack.append(overviewCard())
-  stack.append(integrationRow(['fanatics']))
+  stack.append(integrationRow(['fanatics', 'cardladder', 'alt']))
   if (snapshot.status === 'ready') {
     if (snapshot.listed.length > 0) stack.append(listedCard(snapshot.listed))
     if (snapshot.pending.length > 0) stack.append(pendingCard(snapshot))
@@ -282,31 +282,36 @@ function unlistedCard(items: UnlistedCard[]): HTMLElement {
   return tableCard('Unlisted cards', `${cardsLabel(items.length)} unlisted`, 'sell-unlisted', ['Item', 'Purchase', 'Days owned'], items.map(unlistedRow))
 }
 
-function itemName(name: string, url: string): HTMLButtonElement {
+function itemName(item: { name: string; url: string; cert?: string | null; grader?: string | null }, pages: boolean): HTMLButtonElement {
   const button = el('button', 'bid-name')
   button.type = 'button'
-  const title = el('span', 'bid-title', name)
-  title.addEventListener('mouseenter', () => showTitleTip(title, name))
+  const title = el('span', 'bid-title', item.name)
+  title.addEventListener('mouseenter', () => showTitleTip(title, item.name))
   title.addEventListener('mouseleave', hideTitleTip)
   button.append(title)
   button.addEventListener('click', (event) => {
     event.stopPropagation()
-    void openCard(url)
+    if (pages) void openItemPages(item)
+    else void openCard(item.url)
   })
   return button
 }
 
-function openRow(name: string, url: string, cells: HTMLElement[]): HTMLElement {
+function openRow(
+  item: { name: string; url: string; cert?: string | null; grader?: string | null },
+  cells: HTMLElement[],
+  pages = false
+): HTMLElement {
   const row = el('div', 'bid-row')
-  row.append(itemName(name, url), ...cells)
+  row.append(itemName(item, pages), ...cells)
   row.addEventListener('click', () => {
-    void openCard(url)
+    void openCard(item.url)
   })
   return row
 }
 
 function listedRow(item: ListedCard): HTMLElement {
-  return openRow(item.name, item.url, [
+  return openRow(item, [
     el('span', 'bid-figure', item.cert ?? '—'),
     el('span', 'bid-figure', money(item.guidePrice)),
     el('span', 'bid-figure', money(item.purchasePrice)),
@@ -315,12 +320,12 @@ function listedRow(item: ListedCard): HTMLElement {
     el('span', 'bid-figure', days(item.favorites)),
     el('span', 'bid-figure', days(item.daysListed)),
     el('span', 'bid-figure', days(item.daysOwned))
-  ])
+  ], true)
 }
 
 function pendingRow(item: PendingSale): HTMLElement {
   const payment = el('span', `bid-status is-${item.payment}`, paymentLabel(item.payment))
-  return openRow(item.name, item.url, [
+  return openRow(item, [
     el('span', 'bid-figure', item.cert ?? '—'),
     el('span', 'bid-figure', money(item.purchasePrice)),
     el('span', 'bid-figure', money(item.salePrice)),
@@ -332,16 +337,29 @@ function pendingRow(item: PendingSale): HTMLElement {
 }
 
 function shippingRow(item: ShipmentCard): HTMLElement {
-  return openRow(item.name, item.url, [])
+  return openRow(item, [])
 }
 
 function unlistedRow(item: UnlistedCard): HTMLElement {
-  return openRow(item.name, item.url, [el('span', 'bid-figure', money(item.purchasePrice)), el('span', 'bid-figure', days(item.daysOwned))])
+  return openRow(item, [el('span', 'bid-figure', money(item.purchasePrice)), el('span', 'bid-figure', days(item.daysOwned))], true)
 }
 
 async function openCard(url: string): Promise<void> {
   if (!window.redCheeks) return
   const opened = await window.redCheeks.openFanaticsListing(url)
+  if (!opened.ok) {
+    banner = { text: opened.message, tone: 'error' }
+    requestRender()
+  }
+}
+
+async function openItemPages(item: { url: string; cert?: string | null; grader?: string | null }): Promise<void> {
+  if (!window.redCheeks) return
+  const opened = await window.redCheeks.openFanaticsItemPages({
+    url: item.url,
+    certNumber: item.cert ?? null,
+    grader: item.grader ?? null
+  })
   if (!opened.ok) {
     banner = { text: opened.message, tone: 'error' }
     requestRender()

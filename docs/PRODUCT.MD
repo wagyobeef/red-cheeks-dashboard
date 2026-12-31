@@ -50,6 +50,7 @@ Edit Connections sits under the tab list and opens a modal for Cardladder, Fanat
 - The Fanatics Selling tab shows the cards in the Fanatics vault: FanCash, card count, value in vault, value pending shipment, pending sales, and a total value that includes all of those, plus listed cards, sales waiting on payment, cards being shipped back, and unlisted cards
 - The Fanatics session stays on this Mac and is shared by Auctions and Selling. It is used to read the account, watch or unwatch a lot, and to open a card in Chrome already signed in
 - Clicking a Fanatics auction item name opens the Card Ladder and Alt pages for the lot's cert and that listing as tabs in the same Chrome window, ordered Card Ladder, Alt, then Fanatics, with Card Ladder shown first. The Alt tab uses the same Alt session as Alt Auctions and Alt Selling, and opens the cert's grading company and grade. Card Ladder and Alt are connected from Edit Connections
+- Clicking a listed or unlisted Fanatics Selling item name opens the Card Ladder and Alt pages for that card's cert and that Fanatics page as tabs in the same Chrome window, ordered Card Ladder, Alt, then Fanatics, with Card Ladder shown first. The Alt tab uses the saved Alt session and opens the cert's grading company and grade
 
 ### Alt Auctions
 

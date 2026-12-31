@@ -7,6 +7,8 @@ Fanatics Collect is an online marketplace for graded cards. We will add a tab to
 ## Integrations
 
 - Fanatics
+- Cardladder
+- Alt
 
 ## Sections
 
@@ -82,4 +84,4 @@ Cards that are in the Fanatics vault but don't fit into any of the above categor
 - Days since acquisition
   At the top of the section, we display the number of unlisted cards.
 
-For each of the rows in the above sections, the items should be clickable and take the user to the card's Fanatics page.
+For each of the rows in the above sections, the items should be clickable and take the user to the card's Fanatics page. Clicking a listed or unlisted item name opens the Card Ladder and Alt pages for that card's cert plus that Fanatics page as tabs in the same Chrome window, in this order: Card Ladder, Alt, then Fanatics. Card Ladder is shown first, so the data can be checked before looking at the Fanatics page. The Alt tab uses the saved Alt session and opens the cert's grading company and grade.

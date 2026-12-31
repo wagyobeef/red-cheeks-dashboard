@@ -28,6 +28,7 @@ import {
 import {
   altCertResearchUrl,
   altCertSearchUrl,
+  cardLadderGrader,
   isAltCertUrl,
   normalizeGradeCert,
   parseAltCert
@@ -428,13 +429,21 @@ function boardFrom(stored: Cache, reshuffle: boolean): AltSnapshot {
   )
   const watchingIds = chooseWatchingIds(eligible, readWatchingSample(), reshuffle)
   saveWatchingSample(watchingIds)
-  return buildAltBoard(stored.lots, notes, watchingIds, { ids: stored.cycleIds, name: stored.auctionName }, altBuyNowPrices())
+  return buildAltBoard(
+    stored.lots,
+    notes,
+    watchingIds,
+    { ids: stored.cycleIds, name: stored.auctionName },
+    altBuyNowPrices()
+  )
 }
 
 export async function altBoard(refresh: boolean, reshuffleWatching: boolean, report: Report = quiet): Promise<AltSnapshot> {
   if (!hasStoredAltSession()) return { status: 'signed-out' }
   if (refresh || !cache) cache = await fetchBoard(report)
-  if (refresh && cache.cycleIds.length > 0) await refreshAltBuyNow(cache, report)
+  if (refresh && cache.cycleIds.length > 0) {
+    await refreshAltBuyNow(cache, report)
+  }
   report({ id: 'prepare', label: 'Preparing your auction' })
   return boardFrom(cache, reshuffleWatching)
 }
@@ -617,7 +626,7 @@ async function refreshAltBuyNowNow(stored: Cache, report: Report): Promise<void>
   if (stale.length === 0) return
 
   report({ id: 'buynow', label: 'Checking lowest Alt buy-it-now prices' })
-  const identified: { id: string; certNumber: string; assetId: string | null; gradeKey: string | null }[] = []
+  const identified: { id: string; certNumber: string; grader: string | null; assetId: string | null; gradeKey: string | null }[] = []
   let checked = 0
   for (const lot of stale) {
     checked += 1
@@ -625,7 +634,7 @@ async function refreshAltBuyNowNow(stored: Cache, report: Report): Promise<void>
     try {
       const identity = await identifyLotBuyNow(lot.id, lotCache)
       if (!identity) {
-        lotCache[lot.id] = { certNumber: lot.id, assetId: null, gradeKey: null, lowestBuyNow: null, checkedAt: Date.now() }
+        lotCache[lot.id] = { certNumber: lot.id, grader: null, assetId: null, gradeKey: null, lowestBuyNow: null, checkedAt: Date.now() }
         saveAltBuyNowCache(lotCache, cardCache)
         continue
       }
@@ -654,6 +663,7 @@ async function refreshAltBuyNowNow(stored: Cache, report: Report): Promise<void>
     if (!lot.assetId || !lot.gradeKey) {
       lotCache[lot.id] = {
         certNumber: lot.certNumber,
+        grader: lot.grader,
         assetId: lot.assetId,
         gradeKey: lot.gradeKey,
         lowestBuyNow: null,
@@ -694,7 +704,14 @@ async function refreshAltBuyNowNow(stored: Cache, report: Report): Promise<void>
         const lowestBuyNow = lowerAltBuyNow(lowestAltBuyNow(listings, parts.gradingCompany, parts.gradeNumber), external)
         const checkedAt = Date.now()
         for (const lot of gradeLots) {
-          lotCache[lot.id] = { certNumber: lot.certNumber, assetId: lot.assetId, gradeKey: lot.gradeKey, lowestBuyNow, checkedAt }
+          lotCache[lot.id] = {
+            certNumber: lot.certNumber,
+            grader: lot.grader,
+            assetId: lot.assetId,
+            gradeKey: lot.gradeKey,
+            lowestBuyNow,
+            checkedAt
+          }
         }
         cardCache[gradeKey] = { lowestBuyNow, checkedAt }
         saveAltBuyNowCache(lotCache, cardCache)
@@ -714,14 +731,19 @@ async function refreshAltBuyNowNow(stored: Cache, report: Report): Promise<void>
 async function identifyLotBuyNow(
   lotId: string,
   lotCache: Record<string, AltBuyNowLotCache>
-): Promise<{ certNumber: string; assetId: string | null; gradeKey: string | null } | null> {
+): Promise<{ certNumber: string; grader: string | null; assetId: string | null; gradeKey: string | null } | null> {
   const cached = lotCache[lotId]
-  if (cached?.certNumber && cached.gradeKey) {
-    return { certNumber: cached.certNumber, assetId: cached.assetId, gradeKey: cached.gradeKey }
+  if (cached?.certNumber && cached.gradeKey && cached.grader) {
+    return { certNumber: cached.certNumber, grader: cached.grader, assetId: cached.assetId, gradeKey: cached.gradeKey }
   }
   const identity = parseAltPublicListingIdentity(await publicAltQuery('PublicListing', PUBLIC_LISTING_CERT, { id: lotId }))
   if (!identity) return null
-  return { certNumber: identity.certNumber, assetId: identity.assetId, gradeKey: identity.gradeKey }
+  return {
+    certNumber: identity.certNumber,
+    grader: cardLadderGrader(identity.gradingCompany),
+    assetId: identity.assetId,
+    gradeKey: identity.gradeKey
+  }
 }
 
 export async function resolveAltListingCert(url: string): Promise<AltListingCert | null> {

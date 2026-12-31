@@ -23,6 +23,7 @@ function card(overrides: Partial<VaultCard> = {}): VaultCard {
     id: 'card-1',
     name: 'Charizard PSA 10',
     cert: '12345678',
+    grader: 'psa',
     purchasePrice: 40,
     guidePrice: 72,
     acquiredDay: calendarDay('2026-10-20'),
@@ -98,7 +99,7 @@ describe('fanatics selling', () => {
               purchasePrice: { amountInCents: 4000, currency: 'USD' },
               pricingInfo: { guidePrice: { amountInCents: 7200, currency: 'USD' } },
               purchaseDate: '2026-10-01',
-              gradingInfo: { certNumber: '12345678' },
+              gradingInfo: { certNumber: '12345678', graderName: 'PSA' },
               custodyInfo: {
                 __typename: 'CollectionsCustodyVaultInfo',
                 custodyStatus: 'VAULTED',
@@ -133,6 +134,7 @@ describe('fanatics selling', () => {
     assert.equal(collection.nextCursor, 'cursor-2')
     assert.equal(collection.cards.length, 1)
     assert.equal(collection.cards[0]?.cert, '12345678')
+    assert.equal(collection.cards[0]?.grader, 'psa')
     assert.equal(collection.cards[0]?.purchasePrice, 40)
     assert.equal(collection.cards[0]?.guidePrice, 72)
     assert.equal(collection.cards[0]?.buyNow?.price, 80)
@@ -248,6 +250,8 @@ describe('fanatics selling', () => {
     assert.equal(board.listed.length, 1)
     assert.equal(board.listed[0]?.name, 'Charizard PSA 10')
     assert.equal(board.listed[0]?.url, fanaticsCardUrl('buy-now', 'list-1', 'charizard'))
+    assert.equal(board.listed[0]?.cert, '12345678')
+    assert.equal(board.listed[0]?.grader, 'psa')
     assert.equal(board.listed[0]?.listingPrice, 80)
     assert.equal(board.listed[0]?.margin, 40)
     assert.equal(board.listed[0]?.guidePrice, 72)
@@ -268,10 +272,10 @@ describe('fanatics selling', () => {
     )
     assert.equal(board.shipping[0]?.url, fanaticsCardUrl('collection', 'card-3'))
     assert.deepEqual(
-      board.unlisted.map((item) => [item.name, item.purchasePrice, item.daysOwned]),
+      board.unlisted.map((item) => [item.name, item.cert, item.grader, item.purchasePrice, item.daysOwned]),
       [
-        ['Duplicate Name', 9, 5],
-        ['Duplicate Name', 5, 5]
+        ['Duplicate Name', '2', 'psa', 9, 5],
+        ['Duplicate Name', '1', 'psa', 5, 5]
       ]
     )
     assert.equal(board.unlisted[0]?.url, fanaticsCardUrl('collection', 'twin-b'))
@@ -311,6 +315,7 @@ describe('listed card sorting', () => {
       name,
       url: '',
       cert: null,
+      grader: null,
       purchasePrice: null,
       listingPrice,
       margin: null,

@@ -1,3 +1,4 @@
+import { cardLadderGrader } from './certPages'
 import { fanaticsCardUrl } from './fanatics'
 
 export type PaymentLabel = 'waiting' | 'in-progress'
@@ -18,6 +19,7 @@ export type VaultCard = {
   id: string
   name: string
   cert: string | null
+  grader: string | null
   purchasePrice: number | null
   guidePrice: number | null
   acquiredDay: number | null
@@ -42,6 +44,7 @@ export type ListedCard = {
   name: string
   url: string
   cert: string | null
+  grader: string | null
   purchasePrice: number | null
   listingPrice: number | null
   margin: number | null
@@ -76,6 +79,8 @@ export type UnlistedCard = {
   id: string
   name: string
   url: string
+  cert: string | null
+  grader: string | null
   purchasePrice: number | null
   daysOwned: number | null
 }
@@ -291,6 +296,7 @@ function parseVaultCard(node: unknown): VaultCard | null {
     id,
     name,
     cert: text(grading?.certNumber) || null,
+    grader: cardLadderGrader(text(grading?.graderName)),
     purchasePrice: dollars(cents(record.purchasePrice)),
     guidePrice: dollars(cents(pricing?.guidePrice)),
     acquiredDay: calendarDay(vault.curatedDate) ?? calendarDay(record.purchaseDate),
@@ -484,6 +490,8 @@ export function buildSellingBoard(
         id: card.id,
         name: card.name,
         url: fanaticsCardUrl('collection', card.id),
+        cert: card.cert,
+        grader: card.grader,
         purchasePrice: card.purchasePrice,
         daysOwned: daysBetween(card.acquiredDay, today)
       })
@@ -494,6 +502,7 @@ export function buildSellingBoard(
       name: card.name,
       url: listedUrl(listing),
       cert: card.cert,
+      grader: card.grader,
       purchasePrice: card.purchasePrice,
       listingPrice: listing.price,
       margin: card.purchasePrice === null || listing.price === null ? null : roundMoney(listing.price - card.purchasePrice),

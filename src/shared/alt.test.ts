@@ -332,7 +332,13 @@ describe('alt auctions', () => {
       lot({ id: 'old', name: 'Old cycle', auctionCycleId: 'cycle-old' })
     ]
 
-    const board = buildAltBoard(lots, notes, ['seen'], { ids: ['cycle-1'], name: 'October Auction' }, { high: 2300, low: null })
+    const board = buildAltBoard(
+      lots,
+      notes,
+      ['seen'],
+      { ids: ['cycle-1'], name: 'October Auction' },
+      { high: 2300, low: null }
+    )
     assert.equal(board.status, 'ready')
     if (board.status !== 'ready') return
     assert.equal(board.auctionName, 'October Auction')

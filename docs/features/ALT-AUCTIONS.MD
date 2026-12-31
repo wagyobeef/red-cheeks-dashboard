@@ -7,6 +7,7 @@ As a Pokemon card vendor, the user makes a sizable amount of their profit, flipp
 ## Integrations
 
 - Alt
+- Cardladder
 
 ## Auction Context
 
@@ -39,7 +40,7 @@ We want a condensed view of all the active bids for the current auction cycle. E
 2. Current bid INCLUDING buyer's premium
 3. User's max bid INCLUDING buyer's premium
 4. Watching status: represented by a filled or unfilled heart icon, which is determined by whether the lot is actually being watched on the Alt site. The status should be togglable and actually update the Alt site. This is the only non-read interaction with the Alt site currently.
-   Each row will be clickable. Clicking a row opens that listing in Google Chrome using the saved Alt session, so the lot can be bid on immediately. Each row will also have an input, where the user can input the item's market price. If there is a market price inputted, we will show the profit potential, which is the market price minus the maximum of: the user's max bid and current bid, and also the percentage of the maximum of the max bid and the current bid over the market price. Each row shows a green Winning tag or an orange Outbid tag. The item name uses two lines.
+   Each row will be clickable. Clicking a row opens that listing in Google Chrome using the saved Alt session, so the lot can be bid on immediately. Clicking the item name opens the Card Ladder and Alt cert pages for that lot plus that auction listing as tabs in the same Chrome window, in this order: Card Ladder, Alt sales data, then the Alt auction listing. Card Ladder is shown first, so the data can be checked before bidding. The Alt cert tab uses the saved Alt session and opens the cert's grading company and grade. Each row will also have an input, where the user can input the item's market price. If there is a market price inputted, we will show the profit potential, which is the market price minus the maximum of: the user's max bid and current bid, and also the percentage of the maximum of the max bid and the current bid over the market price. Each row shows a green Winning tag or an orange Outbid tag. The item name uses two lines.
 
 The bidding list will be composed of 5 sections:
 

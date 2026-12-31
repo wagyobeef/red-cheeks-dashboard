@@ -40,8 +40,11 @@ import {
   hasStoredAltSession,
   openAltCertPage,
   openAltListing,
+  openAltListingBesideResearch,
+  parseAltItemOpen,
   parseAltUpdate,
   parseAltWatch,
+  resolveAltListingCert,
   signInToAlt,
   signOutOfAlt,
   toggleAltWatch,
@@ -345,6 +348,37 @@ function registerIpc(): void {
   ipcMain.handle('alt:open', async (_event, url: unknown) => {
     try {
       await openAltListing(typeof url === 'string' ? url : '')
+      return { ok: true as const }
+    } catch (error) {
+      return { ok: false as const, message: userMessage(error, 'That Alt listing could not be opened.') }
+    }
+  })
+
+  ipcMain.handle('alt:open-item', async (_event, input: unknown) => {
+    try {
+      const item = parseAltItemOpen(input)
+      const cert = await resolveAltListingCert(item.url)
+      if (!cert) {
+        await openAltListingBesideResearch(item.url)
+        return { ok: false as const, message: 'This lot has no cert ID for Card Ladder and Alt.' }
+      }
+      const failures: string[] = []
+      const cardLadderTab = await openCardLadderCertPage(cert.certNumber, cert.grader).catch((error: unknown) => {
+        failures.push(userMessage(error, 'The Card Ladder cert page could not be opened.'))
+        return null
+      })
+      await openAltCertPage(cert.certNumber).catch((error: unknown) => {
+        failures.push(userMessage(error, 'The Alt cert page could not be opened.'))
+      })
+      await openAltListingBesideResearch(item.url).catch((error: unknown) => {
+        failures.push(userMessage(error, 'That Alt listing could not be opened.'))
+      })
+      if (cardLadderTab) {
+        await focusChromeTab(fanaticsChromeSite, cardLadderTab).catch((error: unknown) => {
+          logSafe(error)
+        })
+      }
+      if (failures.length > 0) return { ok: false as const, message: failures.join(' ') }
       return { ok: true as const }
     } catch (error) {
       return { ok: false as const, message: userMessage(error, 'That Alt listing could not be opened.') }

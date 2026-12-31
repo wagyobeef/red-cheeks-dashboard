@@ -57,6 +57,7 @@ Edit Connections sits under the tab list and opens a modal for Cardladder, Fanat
 - Watched lots that have no bid appear in a Watching section of up to 30 lots. A heart on each row watches or unwatches that lot on Alt
 - The Alt Selling tab shows the cards in the Alt vault: purchase-price total, pending-sales total, listed cards, sales waiting on payment, and unlisted cards
 - The Alt session stays on this Mac and is shared by Auctions and Selling. It is used to read the account, watch or unwatch a lot, and to open a card in Chrome already signed in
+- Clicking an Alt auction item name opens the Card Ladder cert page, the Alt cert sales page, and that Alt auction listing as tabs in the same Chrome window, ordered Card Ladder, Alt sales data, then the Alt auction listing, with Card Ladder shown first. The Alt cert tab uses the saved Alt session and opens the cert's grading company and grade. Card Ladder is connected from Edit Connections
 
 ### PSA Selling
 

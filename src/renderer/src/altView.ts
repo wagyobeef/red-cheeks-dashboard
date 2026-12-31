@@ -104,7 +104,7 @@ export function altPanel(): HTMLElement {
   }
 
   stack.append(overviewCard())
-  stack.append(integrationRow(['alt']))
+  stack.append(integrationRow(['alt', 'cardladder']))
   if (snapshot.status === 'ready') stack.append(listCard())
   return stack
 }
@@ -241,7 +241,7 @@ function bidRow(item: AltItem): HTMLElement {
   name.append(title)
   name.addEventListener('click', (event) => {
     event.stopPropagation()
-    void openListing(item.url)
+    void openItemPages(item)
   })
   row.addEventListener('click', () => {
     void openListing(item.url)
@@ -323,6 +323,15 @@ function actionButton(label: string, onClick: () => void): HTMLButtonElement {
 async function openListing(url: string): Promise<void> {
   if (!window.redCheeks) return
   const opened = await window.redCheeks.openAltListing(url)
+  if (!opened.ok) {
+    banner = { text: opened.message, tone: 'error' }
+    requestRender()
+  }
+}
+
+async function openItemPages(item: AltItem): Promise<void> {
+  if (!window.redCheeks) return
+  const opened = await window.redCheeks.openAltItemPages({ url: item.url })
   if (!opened.ok) {
     banner = { text: opened.message, tone: 'error' }
     requestRender()

@@ -70,6 +70,7 @@ const api = {
   toggleAltWatch: (input: { id: string; watching: boolean }): Promise<AltSnapshot> => ipcRenderer.invoke('alt:watch', input),
   getAltSelling: (input: { refresh: boolean }): Promise<AltSellingSnapshot> => ipcRenderer.invoke('alt:selling', input),
   openAltListing: (url: string): Promise<ActionResult> => ipcRenderer.invoke('alt:open', url),
+  openAltItemPages: (input: { url: string }): Promise<ActionResult> => ipcRenderer.invoke('alt:open-item', input),
   onAltProgress: (listener: (step: LoadStep) => void): (() => void) => {
     const handler = (_event: unknown, payload: unknown): void => {
       if (typeof payload !== 'object' || payload === null) return

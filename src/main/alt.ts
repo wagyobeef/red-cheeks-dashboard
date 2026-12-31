@@ -1,15 +1,19 @@
 import { BrowserWindow, session } from 'electron'
 import {
+  altListingIdFromUrl,
   applyWatcherFlags,
   buildAltBoard,
   chooseWatchingIds,
   isAltCardUrl,
+  isAltListingUrl,
   parseActiveAuctionCycles,
+  parseAltPublicListingCert,
   parseMyAuction,
   parseStytchSession,
   parseWatchToggle,
   parseWatcherFlags,
   watchingCandidates,
+  type AltListingCert,
   type AltPlacement,
   type AltSnapshot,
   type ParsedAltLot
@@ -479,12 +483,67 @@ function chromeCookie(name: string, value: string): ChromeCookie {
   return expires ? { name, value, expires } : { name, value }
 }
 
-export async function openAltListing(url: string): Promise<void> {
-  if (!isAltCardUrl(url)) throw new UserFacingError('That Alt listing could not be opened.')
+async function altChromeCookies(): Promise<ChromeCookie[]> {
   const jwt = await sessionJwt(quiet)
   const sessionToken = readStoredAltSession()
   if (!sessionToken) throw new UserFacingError('Sign in again to Alt.')
-  await openSignedInChrome(url, [chromeCookie(SESSION_COOKIE, sessionToken), chromeCookie(JWT_COOKIE, jwt)], altChromeSite)
+  return [chromeCookie(SESSION_COOKIE, sessionToken), chromeCookie(JWT_COOKIE, jwt)]
+}
+
+export async function openAltListing(url: string): Promise<void> {
+  if (!isAltCardUrl(url)) throw new UserFacingError('That Alt listing could not be opened.')
+  await openSignedInChrome(url, await altChromeCookies(), altChromeSite)
+}
+
+export async function openAltListingBesideResearch(url: string): Promise<void> {
+  if (!isAltListingUrl(url)) throw new UserFacingError('That Alt listing could not be opened.')
+  await openSignedInChrome(url, await altChromeCookies(), fanaticsChromeSite, { cookieSite: altChromeSite })
+}
+
+export function parseAltItemOpen(input: unknown): { url: string } {
+  if (typeof input !== 'object' || input === null) throw new UserFacingError('That Alt listing could not be opened.')
+  const url = typeof (input as { url?: unknown }).url === 'string' ? (input as { url: string }).url : ''
+  if (!isAltListingUrl(url)) throw new UserFacingError('That Alt listing could not be opened.')
+  return { url }
+}
+
+const PUBLIC_LISTING_CERT = `
+  query PublicListing($id: ID!) {
+    publicListing(id: $id) {
+      publicListing {
+        items {
+          attributes {
+            certNumber
+            gradeNumber
+            gradingCompany
+          }
+        }
+      }
+    }
+  }
+`
+
+export async function resolveAltListingCert(url: string): Promise<AltListingCert | null> {
+  const listingId = altListingIdFromUrl(url)
+  if (!listingId) return null
+  try {
+    const response = await fetch(`${API_URL}/PublicListing`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': BROWSER_UA,
+        Origin: 'https://alt.xyz',
+        Referer: 'https://alt.xyz/'
+      },
+      body: JSON.stringify({ operationName: 'PublicListing', query: PUBLIC_LISTING_CERT, variables: { id: listingId } }),
+      signal: AbortSignal.timeout(12_000)
+    })
+    if (!response.ok) return null
+    return parseAltPublicListingCert(await response.json().catch(() => null))
+  } catch (error) {
+    logSafe(error)
+    return null
+  }
 }
 
 const CERT_QUERY = `

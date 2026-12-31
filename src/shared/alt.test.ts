@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  altListingIdFromUrl,
   applyWatcherFlags,
   altItemUrl,
   altListingUrl,
@@ -9,6 +10,7 @@ import {
   isAltCardUrl,
   isAltListingUrl,
   parseActiveAuctionCycles,
+  parseAltPublicListingCert,
   parseMyAuction,
   parseStytchSession,
   parseWatchToggle,
@@ -88,6 +90,28 @@ describe('alt auctions', () => {
     assert.equal(lots[2]?.watching, true)
     assert.equal(lots[2]?.hasBid, false)
     assert.equal(lots[2]?.maxBid, null)
+  })
+
+  it('reads a listing id and cert from an Alt auction listing', () => {
+    assert.equal(altListingIdFromUrl(altListingUrl('win-1')), 'win-1')
+    assert.equal(altListingIdFromUrl('https://www.alt.xyz/item/win-1'), null)
+    assert.deepEqual(
+      parseAltPublicListingCert({
+        data: {
+          publicListing: {
+            publicListing: {
+              items: [
+                {
+                  attributes: { certNumber: ' 116890744 ', gradeNumber: '10.0', gradingCompany: 'PSA' }
+                }
+              ]
+            }
+          }
+        }
+      }),
+      { certNumber: '116890744', grader: 'psa' }
+    )
+    assert.equal(parseAltPublicListingCert({ data: { publicListing: { publicListing: { items: [] } } } }), null)
   })
 
   it('picks this week’s extended auction over the overlapping live cycle', () => {

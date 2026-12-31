@@ -1,3 +1,4 @@
+import { cardLadderGrader, normalizeGradeCert } from './certPages'
 import { formatUsd } from './present'
 
 export const ALT_PREMIUM_RATE = 1.2
@@ -102,6 +103,36 @@ export function isAltListingUrl(value: string): boolean {
   } catch {
     return false
   }
+}
+
+export function altListingIdFromUrl(value: string): string | null {
+  if (!isAltListingUrl(value)) return null
+  try {
+    const listingId = new URL(value).searchParams.get('ids')?.trim() ?? ''
+    return listingId || null
+  } catch {
+    return null
+  }
+}
+
+export type AltListingCert = {
+  certNumber: string
+  grader: string | null
+}
+
+export function parseAltPublicListingCert(payload: unknown): AltListingCert | null {
+  const data = recordOf(recordOf(payload)?.data)
+  const listing = recordOf(recordOf(data?.publicListing)?.publicListing)
+  const items = listing?.items
+  if (!Array.isArray(items)) return null
+  for (const item of items) {
+    const attributes = recordOf(recordOf(item)?.attributes)
+    const certNumber = normalizeGradeCert(typeof attributes?.certNumber === 'string' ? attributes.certNumber : null)
+    if (!certNumber) continue
+    const gradingCompany = typeof attributes?.gradingCompany === 'string' ? attributes.gradingCompany : null
+    return { certNumber, grader: cardLadderGrader(gradingCompany) }
+  }
+  return null
 }
 
 export function isAltCardUrl(value: string): boolean {

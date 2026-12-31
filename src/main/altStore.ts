@@ -5,10 +5,32 @@ import type { AltNote, AltPlacement } from '../shared/alt'
 import { WATCHING_SAMPLE_LIMIT } from '../shared/alt'
 import { UserFacingError } from './errors'
 
+export type AltBuyNowLotCache = {
+  certNumber: string
+  assetId: string | null
+  gradeKey: string | null
+  lowestBuyNow: number | null
+  checkedAt: number
+}
+
+export type AltBuyNowCardCache = {
+  lowestBuyNow: number | null
+  checkedAt: number
+}
+
 type Persisted = {
   sessionTokenEncrypted?: string
   notes?: Record<string, { marketPrice?: unknown; placement?: unknown }>
   watchingSample?: unknown
+  buyNowLots?: unknown
+  buyNowCards?: unknown
+  buyNowVersion?: unknown
+}
+
+export const ALT_BUY_NOW_CACHE_VERSION = 2
+
+export function altBuyNowCacheCurrent(): boolean {
+  return readPersisted().buyNowVersion === ALT_BUY_NOW_CACHE_VERSION
 }
 
 function filePath(): string {
@@ -108,4 +130,68 @@ export function clearStoredAltSession(): void {
   const data = readPersisted()
   delete data.sessionTokenEncrypted
   writePersisted(data)
+}
+
+function buyNowPrice(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null
+  return Math.round(value * 100) / 100
+}
+
+function checkedAt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+export function readAltBuyNowLots(): Record<string, AltBuyNowLotCache> {
+  const raw = readPersisted().buyNowLots
+  if (typeof raw !== 'object' || raw === null) return {}
+  const lots: Record<string, AltBuyNowLotCache> = {}
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!id || typeof value !== 'object' || value === null) continue
+    const record = value as Record<string, unknown>
+    const certNumber = typeof record.certNumber === 'string' ? record.certNumber.trim() : ''
+    const checked = checkedAt(record.checkedAt)
+    if (!certNumber || checked === null) continue
+    lots[id] = {
+      certNumber,
+      assetId: typeof record.assetId === 'string' && record.assetId ? record.assetId : null,
+      gradeKey: typeof record.gradeKey === 'string' && record.gradeKey ? record.gradeKey : null,
+      lowestBuyNow: buyNowPrice(record.lowestBuyNow),
+      checkedAt: checked
+    }
+  }
+  return lots
+}
+
+export function readAltBuyNowCards(): Record<string, AltBuyNowCardCache> {
+  const raw = readPersisted().buyNowCards
+  if (typeof raw !== 'object' || raw === null) return {}
+  const cards: Record<string, AltBuyNowCardCache> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || typeof value !== 'object' || value === null) continue
+    const record = value as Record<string, unknown>
+    const checked = checkedAt(record.checkedAt)
+    if (checked === null) continue
+    cards[key] = { lowestBuyNow: buyNowPrice(record.lowestBuyNow), checkedAt: checked }
+  }
+  return cards
+}
+
+export function saveAltBuyNowCache(lots: Record<string, AltBuyNowLotCache>, cards: Record<string, AltBuyNowCardCache>): void {
+  const data = readPersisted()
+  data.buyNowLots = lots
+  data.buyNowCards = cards
+  writePersisted(data)
+}
+
+export function markAltBuyNowCacheCurrent(): void {
+  const data = readPersisted()
+  data.buyNowVersion = ALT_BUY_NOW_CACHE_VERSION
+  writePersisted(data)
+}
+
+export function altBuyNowPrices(lots: Record<string, AltBuyNowLotCache> = readAltBuyNowLots()): Record<string, number | null> {
+  if (!altBuyNowCacheCurrent()) return {}
+  const prices: Record<string, number | null> = {}
+  for (const [id, lot] of Object.entries(lots)) prices[id] = lot.lowestBuyNow
+  return prices
 }

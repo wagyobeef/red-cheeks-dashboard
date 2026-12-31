@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  altBuyNowFresh,
+  altCardGradeKey,
   altListingIdFromUrl,
   applyWatcherFlags,
   altItemUrl,
@@ -10,7 +12,13 @@ import {
   isAltCardUrl,
   isAltListingUrl,
   parseActiveAuctionCycles,
+  lowerAltBuyNow,
+  lowestAltBuyNow,
+  parseAltActiveListings,
+  parseAltLiveExternalBuyNow,
+  parseAltLowestBuyNow,
   parseAltPublicListingCert,
+  parseAltPublicListingIdentity,
   parseMyAuction,
   parseStytchSession,
   parseWatchToggle,
@@ -112,6 +120,91 @@ describe('alt auctions', () => {
       { certNumber: '116890744', grader: 'psa' }
     )
     assert.equal(parseAltPublicListingCert({ data: { publicListing: { publicListing: { items: [] } } } }), null)
+  })
+
+  it('reads the lowest Alt buy-it-now for a cert and treats a day-old check as stale', () => {
+    assert.deepEqual(
+      parseAltPublicListingIdentity({
+        data: {
+          publicListing: {
+            publicListing: {
+              items: [
+                {
+                  attributes: { certNumber: '116890744', gradeNumber: '10.0', gradingCompany: 'PSA' },
+                  asset: { id: 'bc515277-f84a-4e91-8fde-343a95e60b1c' }
+                }
+              ]
+            }
+          }
+        }
+      }),
+      {
+        certNumber: '116890744',
+        assetId: 'bc515277-f84a-4e91-8fde-343a95e60b1c',
+        gradingCompany: 'PSA',
+        gradeKey: 'bc515277-f84a-4e91-8fde-343a95e60b1c|PSA|10.0'
+      }
+    )
+    assert.equal(altCardGradeKey('bc515277-f84a-4e91-8fde-343a95e60b1c', 'psa', '10.0'), 'bc515277-f84a-4e91-8fde-343a95e60b1c|PSA|10.0')
+    assert.equal(
+      parseAltLowestBuyNow({
+        data: { cert: { lowestPricePublicListing: { type: 'LISTING', listPrice: '2300.000000' } } }
+      }),
+      2300
+    )
+    assert.equal(parseAltLowestBuyNow({ data: { cert: { lowestPricePublicListing: { type: 'AUCTION', listPrice: '100' } } } }), null)
+    assert.equal(altBuyNowFresh(1_000, 1_000 + 23 * 60 * 60 * 1000), true)
+    assert.equal(altBuyNowFresh(1_000, 1_000 + 24 * 60 * 60 * 1000), false)
+    const listings = parseAltActiveListings({
+      data: {
+        asset: {
+          activeListings: [
+            {
+              type: 'LISTING',
+              listPrice: '640.000000',
+              items: [{ attributes: { gradeNumber: '10.0', gradingCompany: 'PSA' } }]
+            },
+            {
+              type: 'LISTING',
+              listPrice: '600.000000',
+              items: [{ attributes: { gradeNumber: '10', gradingCompany: 'psa' } }]
+            },
+            {
+              type: 'AUCTION',
+              listPrice: '20.000000',
+              items: [{ attributes: { gradeNumber: '10.0', gradingCompany: 'PSA' } }]
+            },
+            {
+              type: 'LISTING',
+              listPrice: '220.000000',
+              items: [{ attributes: { gradeNumber: '9.5', gradingCompany: 'BGS' } }]
+            }
+          ]
+        }
+      }
+    })
+    assert.equal(lowestAltBuyNow(listings ?? [], 'PSA', '10.0'), 600)
+    assert.equal(lowestAltBuyNow(listings ?? [], 'CGC', '10.5'), null)
+    assert.equal(parseAltActiveListings({ data: { asset: null } }), null)
+    assert.equal(
+      parseAltLiveExternalBuyNow({
+        data: {
+          asset: {
+            liveExternalTransactions: [
+              { auctionHouse: 'eBay', buyItNowPrice: 2500 },
+              { auctionHouse: 'eBay', buyItNowPrice: 1499.99 },
+              { auctionHouse: 'eBay', buyItNowPrice: null, auctionInfo: { highestBid: 262 } },
+              { auctionHouse: 'Fanatics Collect', buyItNowPrice: 3500 }
+            ]
+          }
+        }
+      }),
+      1499.99
+    )
+    assert.equal(parseAltLiveExternalBuyNow({ data: { asset: { liveExternalTransactions: [] } } }), null)
+    assert.equal(parseAltLiveExternalBuyNow({ data: { asset: null } }), undefined)
+    assert.equal(lowerAltBuyNow(2300, 1973.15), 1973.15)
+    assert.equal(lowerAltBuyNow(null, 1499.99), 1499.99)
   })
 
   it('picks this week’s extended auction over the overlapping live cycle', () => {
@@ -239,7 +332,7 @@ describe('alt auctions', () => {
       lot({ id: 'old', name: 'Old cycle', auctionCycleId: 'cycle-old' })
     ]
 
-    const board = buildAltBoard(lots, notes, ['seen'], { ids: ['cycle-1'], name: 'October Auction' })
+    const board = buildAltBoard(lots, notes, ['seen'], { ids: ['cycle-1'], name: 'October Auction' }, { high: 2300, low: null })
     assert.equal(board.status, 'ready')
     if (board.status !== 'ready') return
     assert.equal(board.auctionName, 'October Auction')
@@ -259,6 +352,8 @@ describe('alt auctions', () => {
       ]
     )
     assert.equal(board.sections[0]?.items[0]?.marketPrice, 500)
+    assert.equal(board.sections[1]?.items[0]?.lowestBuyNow, 2300)
+    assert.equal(board.sections[1]?.items[1]?.lowestBuyNow, null)
     assert.equal(board.sections[3]?.refresh, true)
     assert.deepEqual(watchingCandidates(lots.filter((item) => item.auctionCycleId === 'cycle-1'), notes), ['seen', 'other'])
   })

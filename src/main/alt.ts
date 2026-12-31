@@ -7,7 +7,14 @@ import {
   isAltCardUrl,
   isAltListingUrl,
   parseActiveAuctionCycles,
+  altBuyNowFresh,
+  altGradeParts,
+  lowerAltBuyNow,
+  lowestAltBuyNow,
+  parseAltActiveListings,
+  parseAltLiveExternalBuyNow,
   parseAltPublicListingCert,
+  parseAltPublicListingIdentity,
   parseMyAuction,
   parseStytchSession,
   parseWatchToggle,
@@ -36,13 +43,20 @@ import {
 } from './fanaticsChrome'
 import { UserFacingError, logSafe } from './errors'
 import {
+  altBuyNowCacheCurrent,
+  altBuyNowPrices,
   clearStoredAltSession,
+  readAltBuyNowCards,
+  readAltBuyNowLots,
   readAltNotes,
   readStoredAltSession,
   readWatchingSample,
+  markAltBuyNowCacheCurrent,
+  saveAltBuyNowCache,
   saveAltNote,
   saveStoredAltSession,
-  saveWatchingSample
+  saveWatchingSample,
+  type AltBuyNowLotCache
 } from './altStore'
 
 const PARTITION = 'persist:alt'
@@ -414,12 +428,13 @@ function boardFrom(stored: Cache, reshuffle: boolean): AltSnapshot {
   )
   const watchingIds = chooseWatchingIds(eligible, readWatchingSample(), reshuffle)
   saveWatchingSample(watchingIds)
-  return buildAltBoard(stored.lots, notes, watchingIds, { ids: stored.cycleIds, name: stored.auctionName })
+  return buildAltBoard(stored.lots, notes, watchingIds, { ids: stored.cycleIds, name: stored.auctionName }, altBuyNowPrices())
 }
 
 export async function altBoard(refresh: boolean, reshuffleWatching: boolean, report: Report = quiet): Promise<AltSnapshot> {
   if (!hasStoredAltSession()) return { status: 'signed-out' }
   if (refresh || !cache) cache = await fetchBoard(report)
+  if (refresh && cache.cycleIds.length > 0) await refreshAltBuyNow(cache, report)
   report({ id: 'prepare', label: 'Preparing your auction' })
   return boardFrom(cache, reshuffleWatching)
 }
@@ -517,11 +532,197 @@ const PUBLIC_LISTING_CERT = `
             gradeNumber
             gradingCompany
           }
+          asset { id }
         }
       }
     }
   }
 `
+
+const ASSET_BUY_NOW = `
+  query Asset($id: ID!) {
+    asset(id: $id) {
+      activeListings {
+        type
+        listPrice
+        items {
+          attributes {
+            gradeNumber
+            gradingCompany
+          }
+        }
+      }
+    }
+  }
+`
+
+const LIVE_EXTERNAL_BUY_NOW = `
+  query AssetLiveExternalTransactions($id: ID!, $transactionsFilter: TransactionsFilter!) {
+    asset(id: $id) {
+      liveExternalTransactions(transactionsFilter: $transactionsFilter) {
+        buyItNowPrice
+      }
+    }
+  }
+`
+
+const BUY_NOW_GAP_MS = 300
+let buyNowRefresh: Promise<void> | null = null
+let lastBuyNowRequestAt = 0
+
+async function paceBuyNowRequest(): Promise<void> {
+  const wait = Math.max(0, BUY_NOW_GAP_MS - (Date.now() - lastBuyNowRequestAt))
+  if (wait > 0) await delay(wait)
+  lastBuyNowRequestAt = Date.now()
+}
+
+async function publicAltQuery(operationName: string, query: string, variables: Record<string, unknown>): Promise<unknown> {
+  await paceBuyNowRequest()
+  const response = await fetch(`${API_URL}/${operationName}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'User-Agent': BROWSER_UA,
+      Origin: 'https://alt.xyz',
+      Referer: 'https://alt.xyz/'
+    },
+    body: JSON.stringify({ operationName, query, variables }),
+    signal: AbortSignal.timeout(12_000)
+  })
+  if (!response.ok) throw new Error('Alt public lookup failed.')
+  return response.json().catch(() => null)
+}
+
+async function refreshAltBuyNow(stored: Cache, report: Report): Promise<void> {
+  if (buyNowRefresh) return buyNowRefresh
+  buyNowRefresh = refreshAltBuyNowNow(stored, report).finally(() => {
+    buyNowRefresh = null
+  })
+  return buyNowRefresh
+}
+
+async function refreshAltBuyNowNow(stored: Cache, report: Report): Promise<void> {
+  const lots = stored.lots.filter((lot) => stored.cycleIds.includes(lot.auctionCycleId))
+  if (lots.length === 0) return
+
+  const lotCache = readAltBuyNowLots()
+  const cardCache = altBuyNowCacheCurrent() ? readAltBuyNowCards() : {}
+  const cacheCurrent = altBuyNowCacheCurrent()
+  const now = Date.now()
+  const startedAt = now
+  const stale = lots.filter((lot) => {
+    const cached = lotCache[lot.id]
+    return !cacheCurrent || !cached || !altBuyNowFresh(cached.checkedAt, now)
+  })
+  if (stale.length === 0) return
+
+  report({ id: 'buynow', label: 'Checking lowest Alt buy-it-now prices' })
+  const identified: { id: string; certNumber: string; assetId: string | null; gradeKey: string | null }[] = []
+  let checked = 0
+  for (const lot of stale) {
+    checked += 1
+    report({ id: 'buynow', label: `Checking lowest Alt buy-it-now prices, ${checked} of ${stale.length}` })
+    try {
+      const identity = await identifyLotBuyNow(lot.id, lotCache)
+      if (!identity) {
+        lotCache[lot.id] = { certNumber: lot.id, assetId: null, gradeKey: null, lowestBuyNow: null, checkedAt: Date.now() }
+        saveAltBuyNowCache(lotCache, cardCache)
+        continue
+      }
+      if (
+        cacheCurrent &&
+        identity.gradeKey &&
+        cardCache[identity.gradeKey] &&
+        altBuyNowFresh(cardCache[identity.gradeKey].checkedAt, Date.now())
+      ) {
+        lotCache[lot.id] = {
+          ...identity,
+          lowestBuyNow: cardCache[identity.gradeKey].lowestBuyNow,
+          checkedAt: cardCache[identity.gradeKey].checkedAt
+        }
+        saveAltBuyNowCache(lotCache, cardCache)
+        continue
+      }
+      identified.push({ id: lot.id, ...identity })
+    } catch (error) {
+      logSafe(error)
+    }
+  }
+
+  const byAsset = new Map<string, typeof identified>()
+  for (const lot of identified) {
+    if (!lot.assetId || !lot.gradeKey) {
+      lotCache[lot.id] = {
+        certNumber: lot.certNumber,
+        assetId: lot.assetId,
+        gradeKey: lot.gradeKey,
+        lowestBuyNow: null,
+        checkedAt: Date.now()
+      }
+      saveAltBuyNowCache(lotCache, cardCache)
+      continue
+    }
+    const group = byAsset.get(lot.assetId) ?? []
+    group.push(lot)
+    byAsset.set(lot.assetId, group)
+  }
+
+  let assetsChecked = 0
+  for (const [assetId, group] of byAsset) {
+    assetsChecked += 1
+    report({ id: 'buynow', label: `Checking lowest Alt buy-it-now prices, ${assetsChecked} of ${byAsset.size} cards` })
+    try {
+      const listings = parseAltActiveListings(await publicAltQuery('Asset', ASSET_BUY_NOW, { id: assetId }))
+      if (!listings) continue
+      const byGrade = new Map<string, typeof group>()
+      for (const lot of group) {
+        if (!lot.gradeKey) continue
+        const gradeLots = byGrade.get(lot.gradeKey) ?? []
+        gradeLots.push(lot)
+        byGrade.set(lot.gradeKey, gradeLots)
+      }
+      for (const [gradeKey, gradeLots] of byGrade) {
+        const parts = altGradeParts(gradeKey)
+        if (!parts) continue
+        const external = parseAltLiveExternalBuyNow(
+          await publicAltQuery('AssetLiveExternalTransactions', LIVE_EXTERNAL_BUY_NOW, {
+            id: assetId,
+            transactionsFilter: { gradingCompany: parts.gradingCompany, gradeNumber: parts.gradeNumber }
+          })
+        )
+        if (external === undefined) continue
+        const lowestBuyNow = lowerAltBuyNow(lowestAltBuyNow(listings, parts.gradingCompany, parts.gradeNumber), external)
+        const checkedAt = Date.now()
+        for (const lot of gradeLots) {
+          lotCache[lot.id] = { certNumber: lot.certNumber, assetId: lot.assetId, gradeKey: lot.gradeKey, lowestBuyNow, checkedAt }
+        }
+        cardCache[gradeKey] = { lowestBuyNow, checkedAt }
+        saveAltBuyNowCache(lotCache, cardCache)
+      }
+    } catch (error) {
+      logSafe(error)
+    }
+  }
+
+  const unfinished = lots.some((lot) => {
+    const cached = lotCache[lot.id]
+    return !cached || cached.checkedAt < startedAt
+  })
+  if (!unfinished) markAltBuyNowCacheCurrent()
+}
+
+async function identifyLotBuyNow(
+  lotId: string,
+  lotCache: Record<string, AltBuyNowLotCache>
+): Promise<{ certNumber: string; assetId: string | null; gradeKey: string | null } | null> {
+  const cached = lotCache[lotId]
+  if (cached?.certNumber && cached.gradeKey) {
+    return { certNumber: cached.certNumber, assetId: cached.assetId, gradeKey: cached.gradeKey }
+  }
+  const identity = parseAltPublicListingIdentity(await publicAltQuery('PublicListing', PUBLIC_LISTING_CERT, { id: lotId }))
+  if (!identity) return null
+  return { certNumber: identity.certNumber, assetId: identity.assetId, gradeKey: identity.gradeKey }
+}
 
 export async function resolveAltListingCert(url: string): Promise<AltListingCert | null> {
   const listingId = altListingIdFromUrl(url)

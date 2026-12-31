@@ -190,6 +190,7 @@ function listCard(): HTMLElement {
   const card = el('section', 'card wide')
   card.append(el('h2', undefined, 'Bids'))
   card.append(el('p', 'note bid-note', "Current and max bids include the 20% buyer's premium."))
+  card.append(el('p', 'note bid-note', 'Buy-it-now is the lowest current buy-it-now Alt shows for the same card and grade. It updates when the bids list is refreshed, and each lot is checked at most once a day.'))
   if (!snapshot || snapshot.status !== 'ready') return card
 
   const list = el('div', 'bid-list')
@@ -216,7 +217,7 @@ function listCard(): HTMLElement {
       block.append(el('p', 'note section-empty', 'No unbid watched lots in this auction yet.'))
     } else {
       const head = el('div', 'bid-row bid-head')
-      for (const label of ['Item', 'Watch', 'Actions', 'Current bid', 'Max bid', 'Market price', 'Profit']) {
+      for (const label of ['Item', 'Watch', 'Actions', 'Current bid', 'Max bid', 'Market price', 'Profit', 'Buy-it-now']) {
         head.append(el('span', undefined, label))
       }
       block.append(head)
@@ -305,7 +306,10 @@ function bidRow(item: AltItem): HTMLElement {
     })
   )
 
-  row.append(name, watch, actions, current, max, market, compare)
+  const buyNow = el('div', 'bid-money')
+  buyNow.append(el('span', 'bid-figure', money(item.lowestBuyNow)))
+
+  row.append(name, watch, actions, current, max, market, compare, buyNow)
   return row
 }
 

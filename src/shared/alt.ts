@@ -3,6 +3,7 @@ import { formatUsd } from './present'
 
 export const ALT_PREMIUM_RATE = 1.2
 export const WATCHING_SAMPLE_LIMIT = 30
+export const ALT_BUY_NOW_TTL_MS = 24 * 60 * 60 * 1000
 
 export type AltBidStatus = 'winning' | 'outbid' | 'watching'
 export type AltPlacement = 'pinned' | 'hidden' | 'auto'
@@ -36,6 +37,7 @@ export type AltItem = {
   maxBid: number | null
   marketPrice: number | null
   placement: AltPlacement
+  lowestBuyNow: number | null
 }
 
 export type AltSection = {
@@ -120,19 +122,139 @@ export type AltListingCert = {
   grader: string | null
 }
 
+export type AltListingIdentity = {
+  certNumber: string
+  assetId: string | null
+  gradingCompany: string | null
+  gradeKey: string | null
+}
+
+export function altBuyNowFresh(checkedAt: number, now = Date.now()): boolean {
+  return Number.isFinite(checkedAt) && now - checkedAt < ALT_BUY_NOW_TTL_MS
+}
+
+export function altCardGradeKey(assetId: string | null, gradingCompany: string | null, gradeNumber: string | null): string | null {
+  const asset = assetId?.trim() ?? ''
+  const company = gradingCompany?.trim().toUpperCase() ?? ''
+  const grade = gradeNumber?.trim() ?? ''
+  if (!asset || !company || !grade) return null
+  return `${asset}|${company}|${grade}`
+}
+
 export function parseAltPublicListingCert(payload: unknown): AltListingCert | null {
+  const identity = parseAltPublicListingIdentity(payload)
+  if (!identity) return null
+  return { certNumber: identity.certNumber, grader: cardLadderGrader(identity.gradingCompany) }
+}
+
+export function parseAltPublicListingIdentity(payload: unknown): AltListingIdentity | null {
   const data = recordOf(recordOf(payload)?.data)
   const listing = recordOf(recordOf(data?.publicListing)?.publicListing)
   const items = listing?.items
   if (!Array.isArray(items)) return null
   for (const item of items) {
-    const attributes = recordOf(recordOf(item)?.attributes)
+    const record = recordOf(item)
+    const attributes = recordOf(record?.attributes)
     const certNumber = normalizeGradeCert(typeof attributes?.certNumber === 'string' ? attributes.certNumber : null)
     if (!certNumber) continue
+    const assetId = typeof recordOf(record?.asset)?.id === 'string' ? String(recordOf(record?.asset)?.id) : null
     const gradingCompany = typeof attributes?.gradingCompany === 'string' ? attributes.gradingCompany : null
-    return { certNumber, grader: cardLadderGrader(gradingCompany) }
+    const gradeNumber =
+      typeof attributes?.gradeNumber === 'string' || typeof attributes?.gradeNumber === 'number' ? String(attributes.gradeNumber) : null
+    return { certNumber, assetId, gradingCompany, gradeKey: altCardGradeKey(assetId, gradingCompany, gradeNumber) }
   }
   return null
+}
+
+export function parseAltLowestBuyNow(payload: unknown): number | null {
+  const data = recordOf(recordOf(payload)?.data)
+  const cert = recordOf(data?.cert)
+  const listing = recordOf(cert?.lowestPricePublicListing)
+  return listingBuyNow(listing)
+}
+
+export function parseAltActiveListings(payload: unknown): { type: string; listPrice: number | null; gradingCompany: string | null; gradeNumber: string | null }[] | null {
+  const asset = recordOf(recordOf(recordOf(payload)?.data)?.asset)
+  if (!asset || !Array.isArray(asset.activeListings)) return null
+  const listings: { type: string; listPrice: number | null; gradingCompany: string | null; gradeNumber: string | null }[] = []
+  for (const row of asset.activeListings) {
+    const listing = recordOf(row)
+    if (!listing) continue
+    const items = Array.isArray(listing.items) ? listing.items : []
+    const attributes = recordOf(recordOf(items[0])?.attributes)
+    listings.push({
+      type: typeof listing.type === 'string' ? listing.type : '',
+      listPrice: listingPrice(listing.listPrice),
+      gradingCompany: typeof attributes?.gradingCompany === 'string' ? attributes.gradingCompany : null,
+      gradeNumber:
+        typeof attributes?.gradeNumber === 'string' || typeof attributes?.gradeNumber === 'number' ? String(attributes.gradeNumber) : null
+    })
+  }
+  return listings
+}
+
+export function lowestAltBuyNow(
+  listings: readonly { type: string; listPrice: number | null; gradingCompany: string | null; gradeNumber: string | null }[],
+  gradingCompany: string | null,
+  gradeNumber: string | null
+): number | null {
+  const company = gradingCompany?.trim().toUpperCase() ?? ''
+  const grade = gradeNumber?.trim() ?? ''
+  if (!company || !grade) return null
+  let lowest: number | null = null
+  for (const listing of listings) {
+    if (listing.type !== 'LISTING' || listing.listPrice === null) continue
+    if ((listing.gradingCompany?.trim().toUpperCase() ?? '') !== company) continue
+    if (!sameAltGrade(listing.gradeNumber, grade)) continue
+    if (lowest === null || listing.listPrice < lowest) lowest = listing.listPrice
+  }
+  return lowest
+}
+
+export function parseAltLiveExternalBuyNow(payload: unknown): number | null | undefined {
+  const asset = recordOf(recordOf(recordOf(payload)?.data)?.asset)
+  if (!asset || !Array.isArray(asset.liveExternalTransactions)) return undefined
+  let lowest: number | null = null
+  for (const row of asset.liveExternalTransactions) {
+    const listing = recordOf(row)
+    const price = listingPrice(listing?.buyItNowPrice)
+    if (price === null) continue
+    if (lowest === null || price < lowest) lowest = price
+  }
+  return lowest
+}
+
+export function lowerAltBuyNow(left: number | null, right: number | null): number | null {
+  if (left === null) return right
+  if (right === null) return left
+  return Math.min(left, right)
+}
+
+export function altGradeParts(gradeKey: string | null): { gradingCompany: string; gradeNumber: string } | null {
+  if (!gradeKey) return null
+  const parts = gradeKey.split('|')
+  if (parts.length !== 3 || !parts[1] || !parts[2]) return null
+  return { gradingCompany: parts[1], gradeNumber: parts[2] }
+}
+
+function listingBuyNow(listing: Record<string, unknown> | null): number | null {
+  if (!listing || listing.type !== 'LISTING') return null
+  return listingPrice(listing.listPrice)
+}
+
+function listingPrice(value: unknown): number | null {
+  const raw = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
+  if (!Number.isFinite(raw) || raw <= 0) return null
+  return Math.round(raw * 100) / 100
+}
+
+function sameAltGrade(left: string | null, right: string): boolean {
+  const a = left?.trim() ?? ''
+  if (!a) return false
+  const leftNumber = Number(a)
+  const rightNumber = Number(right)
+  if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) return leftNumber === rightNumber
+  return a.toUpperCase() === right.toUpperCase()
 }
 
 export function isAltCardUrl(value: string): boolean {
@@ -371,7 +493,8 @@ export function buildAltBoard(
   lots: readonly ParsedAltLot[],
   notes: Record<string, AltNote>,
   watchingIds: readonly string[],
-  auction: { ids: readonly string[]; name: string | null }
+  auction: { ids: readonly string[]; name: string | null },
+  lowestBuyNow: Record<string, number | null> = {}
 ): AltSnapshot {
   const allowed = new Set(auction.ids)
   const current = allowed.size > 0 ? lots.filter((lot) => allowed.has(lot.auctionCycleId)) : [...lots]
@@ -408,7 +531,8 @@ export function buildAltBoard(
       currentBid: lot.currentBid,
       maxBid: lot.maxBid,
       marketPrice: note?.marketPrice ?? null,
-      placement: placementOf(note)
+      placement: placementOf(note),
+      lowestBuyNow: lot.id in lowestBuyNow ? lowestBuyNow[lot.id] ?? null : null
     }
     byId.set(item.id, item)
     if (item.placement === 'pinned') groups.pinned.push(item)
